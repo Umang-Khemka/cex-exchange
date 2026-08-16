@@ -1,132 +1,179 @@
-import { useState }                               from "react";
-import { ArrowUpRight, Plus, X, Filter, Download } from "lucide-react";
-import { cn }                                       from "../lib/utils";
+import { useState, useEffect } from "react";
+import { Download } from "lucide-react";
+import { cn } from "../lib/utils";
+import { api } from "../lib/api";
+import type { OrderItem, FillItem } from "../types";
 
-type Tab = "all" | "orders" | "fills" | "deposits";
-
-const history = [
-  {
-    type: "fill",
-    icon: <ArrowUpRight size={14} />,
-    iconCls: "bg-emerald-500/10 text-emerald-400",
-    title: "Bought 0.840 SOL",
-    sub:   "SOL/USD · Market order",
-    amt:   "+0.840 SOL",
-    time:  "Today, 10:42",
-    pos:   true,
-  },
-  {
-    type: "deposit",
-    icon: <Plus size={14} />,
-    iconCls: "bg-indigo-500/10 text-indigo-400",
-    title: "INR deposit completed",
-    sub:   "Razorpay · #pay_Q8F2",
-    amt:   "+$120.00",
-    time:  "Yesterday, 16:08",
-    pos:   true,
-  },
-  {
-    type: "cancelled",
-    icon: <X size={14} />,
-    iconCls: "bg-zinc-800 text-zinc-500",
-    title: "Sell order cancelled",
-    sub:   "BTC/USD · Limit $68,500",
-    amt:   "—",
-    time:  "Jul 21, 09:15",
-    pos:   false,
-  },
-  {
-    type: "fill",
-    icon: <ArrowUpRight size={14} />,
-    iconCls: "bg-emerald-500/10 text-emerald-400",
-    title: "Sold 2.000 SOL",
-    sub:   "SOL/USD · Limit $151.20",
-    amt:   "+$302.40",
-    time:  "Jul 20, 14:30",
-    pos:   true,
-  },
-];
-
-const tabs: [Tab, string][] = [
-  ["all",      "All activity"],
-  ["orders",   "Orders"],
-  ["fills",    "Fills"],
-  ["deposits", "Deposits"],
-];
+type FilterTab = "all" | "orders" | "fills";
 
 export function HistoryPage() {
-  const [active, setActive] = useState<Tab>("all");
+  const [activeTab, setActiveTab] = useState<FilterTab>("all");
+  const [orders, setOrders] = useState<OrderItem[]>([]);
+  const [fills, setFills] = useState<FillItem[]>([]);
 
-  const filtered = active === "all"
-    ? history
-    : history.filter(h => h.type === active.replace("s", ""));
+  useEffect(() => {
+    Promise.all([api.getOrders(), api.getFills()]).then(([ords, fls]) => {
+      setOrders(ords);
+      setFills(fls);
+    });
+  }, []);
 
   return (
-    <div className="p-6 max-w-3xl flex flex-col gap-6">
-      {/* Header */}
-      <div className="flex items-start justify-between">
+    <div className="p-6 max-w-5xl mx-auto flex flex-col gap-6 select-none">
+      {/* ── Page Header ── */}
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-xl font-bold tracking-tight">Activity</h1>
-          <p className="text-sm text-zinc-500 mt-1">Every order, fill, and deposit in one place.</p>
+          <h1 className="font-display text-2xl font-bold tracking-tight text-bone">
+            ACTIVITY & EXECUTION LOG
+          </h1>
+          <p className="text-xs text-fog mt-1 font-tabular">
+            Full audit log of matching engine events, orders, and fills
+          </p>
         </div>
-        <button className="flex items-center gap-2 px-3 py-2 bg-zinc-900 border border-zinc-800 hover:border-zinc-700 text-xs font-medium text-zinc-400 hover:text-zinc-200 rounded-lg transition-colors">
+
+        <button className="flex items-center gap-1.5 px-3 py-1.5 bg-surface border border-hairline hover:border-signal text-fog hover:text-bone text-xs font-tabular rounded transition-colors focus-visible:ring-1 focus-visible:ring-signal">
           <Download size={13} />
-          Export CSV
+          <span>Export CSV</span>
         </button>
       </div>
 
-      {/* Filter bar */}
-      <div className="flex items-center justify-between bg-zinc-900 border border-zinc-800 rounded-xl px-2 py-2">
-        <div className="flex gap-0.5">
-          {tabs.map(([key, label]) => (
-            <button
-              key={key}
-              onClick={() => setActive(key)}
-              className={cn(
-                "px-3 py-1.5 text-xs font-medium rounded-lg transition-colors",
-                active === key
-                  ? "bg-zinc-800 text-zinc-100"
-                  : "text-zinc-500 hover:text-zinc-300"
-              )}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-        <button className="flex items-center gap-1.5 px-3 py-1.5 text-xs text-zinc-500 hover:text-zinc-300 transition-colors">
-          <Filter size={11} />
-          Last 30 days
-        </button>
+      {/* ── Filter Tabs ── */}
+      <div className="flex items-center gap-1 bg-surface border border-hairline p-1 rounded w-fit">
+        {(
+          [
+            ["all", "All Activity"],
+            ["orders", `Orders (${orders.length})`],
+            ["fills", `Fills (${fills.length})`],
+          ] as [FilterTab, string][]
+        ).map(([key, label]) => (
+          <button
+            key={key}
+            onClick={() => setActiveTab(key)}
+            className={cn(
+              "px-3 py-1.5 text-xs font-medium rounded transition-colors focus-visible:ring-1 focus-visible:ring-signal",
+              activeTab === key
+                ? "bg-signal text-bone font-semibold"
+                : "text-fog hover:text-bone"
+            )}
+          >
+            {label}
+          </button>
+        ))}
       </div>
 
-      {/* List */}
-      <div className="bg-zinc-900 border border-zinc-800 rounded-xl overflow-hidden">
-        {filtered.length === 0 ? (
-          <div className="py-12 text-center text-sm text-zinc-600">No activity found.</div>
-        ) : (
-          filtered.map((item, i) => (
-            <div
-              key={i}
-              className={cn(
-                "flex items-center gap-3 px-5 py-4 hover:bg-zinc-800/40 transition-colors",
-                i < filtered.length - 1 ? "border-b border-zinc-800/60" : ""
-              )}
-            >
-              <div className={cn("w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0", item.iconCls)}>
-                {item.icon}
-              </div>
-              <div className="flex-1 min-w-0">
-                <div className="text-sm font-semibold">{item.title}</div>
-                <div className="text-[11px] text-zinc-500 mt-0.5">{item.sub}</div>
-              </div>
-              <div className={cn("text-sm font-mono font-semibold", item.pos ? "text-emerald-400" : "text-zinc-500")}>
-                {item.amt}
-              </div>
-              <div className="text-[11px] text-zinc-600 whitespace-nowrap ml-2 w-32 text-right">
-                {item.time}
-              </div>
+      {/* ── Activity Table ── */}
+      <div className="bg-surface border border-hairline overflow-hidden">
+        {(activeTab === "all" || activeTab === "orders") && (
+          <div>
+            <div className="px-4 py-2 bg-void border-b border-hairline text-[10px] font-bold tracking-wider text-fog">
+              ORDERS LOG
             </div>
-          ))
+            <div
+              className="grid px-4 py-2 text-[10px] font-medium tracking-wider text-fog border-b border-hairline bg-void/50"
+              style={{ gridTemplateColumns: "110px 90px 80px 80px 110px 110px 120px 1fr" }}
+            >
+              <span>MARKET</span>
+              <span>ORDER ID</span>
+              <span>TYPE</span>
+              <span>SIDE</span>
+              <span className="text-right">PRICE</span>
+              <span className="text-right">AMOUNT</span>
+              <span>STATUS</span>
+              <span className="text-right">TIMESTAMP</span>
+            </div>
+
+            {orders.length === 0 ? (
+              <div className="py-8 text-center text-xs font-tabular text-fog">
+                No orders recorded
+              </div>
+            ) : (
+              orders.map((o) => (
+                <div
+                  key={o.id}
+                  className="grid items-center px-4 py-3 text-xs font-tabular border-b border-hairline/60 hover:bg-surface-raised transition-colors"
+                  style={{ gridTemplateColumns: "110px 90px 80px 80px 110px 110px 120px 1fr" }}
+                >
+                  <span className="font-semibold text-bone">{o.market}</span>
+                  <span className="text-fog">#{o.id}</span>
+                  <span className="text-fog">{o.type}</span>
+                  <span className={cn("font-semibold", o.side === "BUY" ? "text-bid" : "text-ask")}>
+                    {o.side}
+                  </span>
+                  <span className="text-right text-bone">${o.price.toFixed(2)}</span>
+                  <span className="text-right text-fog">{o.qty.toFixed(3)}</span>
+                  <span>
+                    <span
+                      className={cn(
+                        "px-1.5 py-0.5 rounded text-[10px] font-medium border",
+                        o.status === "FILLED"
+                          ? "bg-bid/10 text-bid border-bid/20"
+                          : o.status === "CANCELLED"
+                          ? "bg-fog/10 text-fog border-hairline"
+                          : "bg-signal-muted text-bone border-signal/20"
+                      )}
+                    >
+                      {o.status}
+                    </span>
+                  </span>
+                  <span className="text-right text-fog text-[11px]">
+                    {new Date(o.createdAt).toLocaleString()}
+                  </span>
+                </div>
+              ))
+            )}
+          </div>
+        )}
+
+        {(activeTab === "all" || activeTab === "fills") && (
+          <div className={activeTab === "all" ? "mt-4 border-t border-hairline" : ""}>
+            <div className="px-4 py-2 bg-void border-b border-hairline text-[10px] font-bold tracking-wider text-fog">
+              MATCHED FILLS
+            </div>
+            <div
+              className="grid px-4 py-2 text-[10px] font-medium tracking-wider text-fog border-b border-hairline bg-void/50"
+              style={{ gridTemplateColumns: "110px 90px 80px 110px 110px 90px 90px 1fr" }}
+            >
+              <span>MARKET</span>
+              <span>FILL ID</span>
+              <span>SIDE</span>
+              <span className="text-right">FILL PRICE</span>
+              <span className="text-right">QTY</span>
+              <span>ROLE</span>
+              <span className="text-right">FEE</span>
+              <span className="text-right">TIMESTAMP</span>
+            </div>
+
+            {fills.length === 0 ? (
+              <div className="py-8 text-center text-xs font-tabular text-fog">
+                No fills recorded
+              </div>
+            ) : (
+              fills.map((f) => (
+                <div
+                  key={f.id}
+                  className="grid items-center px-4 py-3 text-xs font-tabular border-b border-hairline/60 hover:bg-surface-raised transition-colors"
+                  style={{ gridTemplateColumns: "110px 90px 80px 110px 110px 90px 90px 1fr" }}
+                >
+                  <span className="font-semibold text-bone">{f.market}</span>
+                  <span className="text-fog">#{f.id}</span>
+                  <span className={cn("font-semibold", f.side === "BUY" ? "text-bid" : "text-ask")}>
+                    {f.side}
+                  </span>
+                  <span className="text-right text-bone">${f.price.toFixed(2)}</span>
+                  <span className="text-right text-fog">{f.qty.toFixed(3)}</span>
+                  <span>
+                    <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-void border border-hairline text-fog">
+                      {f.type}
+                    </span>
+                  </span>
+                  <span className="text-right text-fog">${f.fee.toFixed(2)}</span>
+                  <span className="text-right text-fog text-[11px]">
+                    {new Date(f.createdAt).toLocaleString()}
+                  </span>
+                </div>
+              ))
+            )}
+          </div>
         )}
       </div>
     </div>

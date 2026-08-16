@@ -1,0 +1,663 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>CEX Trade</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --void:#0A0A10;
+    --surface:#15151F;
+    --surface-2:#1C1C29;
+    --surface-3:#242433;
+    --border:#2C2C3D;
+    --border-soft:#1F1F2C;
+    --ink:#F6F5FA;
+    --ink-dim:#9694AC;
+    --ink-faint:#5F5D74;
+
+    --violet:#7C5CFF;
+    --violet-soft:rgba(124,92,255,0.14);
+    --violet-dim:#5B41C4;
+    --mint:#00E6A8;
+    --mint-soft:rgba(0,230,168,0.12);
+    --rose:#FF4468;
+    --rose-soft:rgba(255,68,104,0.12);
+    --amber:#FFB238;
+    --amber-soft:rgba(255,178,56,0.12);
+
+    --grad-brand: linear-gradient(120deg, #7C5CFF 0%, #B385FF 45%, #00E6A8 100%);
+    --grad-btn: linear-gradient(135deg, #8A6BFF 0%, #6A44F0 100%);
+
+    --font-display:'Space Grotesk', sans-serif;
+    --font-body:'Inter', -apple-system, sans-serif;
+    --font-mono:'JetBrains Mono', monospace;
+  }
+  *{ margin:0; padding:0; box-sizing:border-box; }
+  html{ scroll-behavior:smooth; }
+  body{
+    background:var(--void);
+    background-image:
+      radial-gradient(ellipse 900px 500px at 15% -10%, rgba(124,92,255,0.16), transparent 60%),
+      radial-gradient(ellipse 700px 500px at 100% 0%, rgba(0,230,168,0.10), transparent 55%);
+    background-repeat:no-repeat;
+    color:var(--ink);
+    font-family:var(--font-body);
+    -webkit-font-smoothing:antialiased;
+    min-height:100vh;
+  }
+  a{ color:inherit; text-decoration:none; }
+  button{ font-family:inherit; cursor:pointer; border:none; background:none; color:inherit; }
+  input{ font-family:inherit; }
+  ::selection{ background:var(--violet); color:#fff; }
+  a:focus-visible, button:focus-visible, input:focus-visible{ outline:1.5px solid var(--mint); outline-offset:2px; }
+
+  .mono{ font-family:var(--font-mono); }
+  .view{ display:none; }
+  .view.active{ display:block; }
+
+  /* ---------- NAV ---------- */
+  .nav{
+    position:sticky; top:0; z-index:100;
+    display:flex; align-items:center; justify-content:space-between;
+    padding:0 32px; height:66px;
+    background:rgba(10,10,16,0.82);
+    backdrop-filter:blur(10px);
+    border-bottom:1px solid var(--border-soft);
+  }
+  .nav-left{ display:flex; align-items:center; gap:44px; }
+  .logo{ display:flex; align-items:center; gap:10px; font-family:var(--font-display); font-size:19px; font-weight:700; letter-spacing:-0.01em; }
+  .logo-mark{ width:22px; height:22px; border-radius:6px; background:var(--grad-brand); flex-shrink:0; }
+  .nav-links{ display:flex; gap:30px; }
+  .nav-link{ font-size:13.5px; font-weight:500; color:var(--ink-dim); padding:8px 0; position:relative; transition:color .15s ease; }
+  .nav-link::after{ content:''; position:absolute; left:0; right:0; bottom:0; height:2px; background:var(--grad-brand); border-radius:2px; transform:scaleX(0); transition:transform .18s ease; }
+  .nav-link:hover{ color:var(--ink); }
+  .nav-link.current{ color:var(--ink); }
+  .nav-link.current::after{ transform:scaleX(1); }
+  .nav-right{ display:flex; align-items:center; gap:10px; }
+  .btn{
+    font-size:13px; font-weight:600; padding:10px 18px; border-radius:8px;
+    transition:transform .12s ease, filter .15s ease, border-color .15s ease, background .15s ease, color .15s ease;
+  }
+  .btn:active{ transform:scale(0.97); }
+  .btn-ghost{ color:var(--ink-dim); }
+  .btn-ghost:hover{ color:var(--ink); }
+  .btn-outline{ border:1px solid var(--border); color:var(--ink); }
+  .btn-outline:hover{ border-color:var(--violet); background:var(--violet-soft); }
+  .btn-primary{ background:var(--grad-btn); color:#fff; }
+  .btn-primary:hover{ filter:brightness(1.1); }
+  .btn-block{ display:block; width:100%; text-align:center; }
+
+  /* ---------- LANDING ---------- */
+  .hero{
+    display:grid; grid-template-columns:1.05fr 0.95fr; gap:60px;
+    align-items:center; max-width:1240px; margin:0 auto;
+    padding:100px 32px 84px; position:relative;
+  }
+  .eyebrow{
+    display:inline-flex; align-items:center; gap:8px;
+    font-family:var(--font-mono); font-size:11.5px; font-weight:500; letter-spacing:0.04em;
+    color:var(--mint); background:var(--mint-soft); border:1px solid rgba(0,230,168,0.25);
+    padding:6px 12px; border-radius:20px; margin-bottom:26px;
+  }
+  .eyebrow::before{ content:''; width:6px; height:6px; background:var(--mint); border-radius:50%; }
+  .hero h1{
+    font-family:var(--font-display); font-weight:700; font-size:58px; line-height:1.04;
+    letter-spacing:-0.02em; color:var(--ink); max-width:540px;
+  }
+  .hero h1 .grad{
+    background:var(--grad-brand); -webkit-background-clip:text; background-clip:text; color:transparent;
+  }
+  .hero p{ margin-top:22px; font-size:16.5px; line-height:1.65; color:var(--ink-dim); max-width:460px; }
+  .hero-cta{ display:flex; gap:12px; margin-top:32px; }
+  .hero-cta .btn{ padding:13px 24px; font-size:13.5px; border-radius:9px; }
+  .hero-stats{ display:flex; gap:0; margin-top:52px; border:1px solid var(--border-soft); border-radius:12px; overflow:hidden; max-width:460px; }
+  .hero-stat{ flex:1; padding:16px 18px; border-right:1px solid var(--border-soft); background:var(--surface); }
+  .hero-stat:last-child{ border-right:none; }
+  .hero-stat-label{ font-size:10.5px; color:var(--ink-faint); text-transform:uppercase; letter-spacing:0.05em; margin-bottom:7px; }
+  .hero-stat-value{ font-family:var(--font-mono); font-size:17px; font-weight:600; color:var(--ink); }
+
+  .depth-wrap{
+    position:relative; background:var(--surface); border:1px solid var(--border-soft);
+    border-radius:16px; padding:26px 26px 20px; overflow:hidden;
+  }
+  .depth-wrap::before{
+    content:''; position:absolute; inset:0; padding:1px; border-radius:16px;
+    background:linear-gradient(140deg, rgba(124,92,255,0.5), rgba(0,230,168,0.15) 40%, transparent 70%);
+    -webkit-mask:linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+    -webkit-mask-composite:xor; mask-composite:exclude; pointer-events:none;
+  }
+  .depth-head{ display:flex; justify-content:space-between; align-items:baseline; margin-bottom:16px; }
+  .depth-pair{ font-family:var(--font-mono); font-size:13px; color:var(--ink-dim); font-weight:500; }
+  .depth-price{ font-family:var(--font-mono); font-size:24px; font-weight:700; color:var(--mint); }
+  svg.depth-svg{ width:100%; height:220px; display:block; }
+  .depth-caption{ display:flex; justify-content:space-between; margin-top:16px; font-family:var(--font-mono); font-size:11px; color:var(--ink-faint); }
+  .depth-caption span.bid-lbl{ color:var(--mint); }
+  .depth-caption span.ask-lbl{ color:var(--rose); }
+
+  .ticker{ border-top:1px solid var(--border-soft); border-bottom:1px solid var(--border-soft); background:var(--surface); overflow:hidden; white-space:nowrap; padding:14px 0; }
+  .ticker-track{ display:inline-flex; gap:44px; animation:scroll 38s linear infinite; padding-left:44px; }
+  .ticker:hover .ticker-track{ animation-play-state:paused; }
+  @keyframes scroll{ from{ transform:translateX(0); } to{ transform:translateX(-50%); } }
+  .ticker-item{ display:inline-flex; align-items:center; gap:8px; font-family:var(--font-mono); font-size:12.5px; color:var(--ink-dim); font-weight:500; }
+  .ticker-item b{ color:var(--ink); font-weight:600; }
+  .ticker-item .up{ color:var(--mint); } .ticker-item .down{ color:var(--rose); }
+
+  section{ max-width:1240px; margin:0 auto; padding:100px 32px; }
+  .section-head{ margin-bottom:52px; max-width:600px; }
+  .section-eyebrow{ font-family:var(--font-mono); font-size:11px; font-weight:600; color:var(--violet); text-transform:uppercase; letter-spacing:0.07em; margin-bottom:12px; }
+  .section-head h2{ font-family:var(--font-display); font-size:34px; font-weight:700; color:var(--ink); letter-spacing:-0.01em; }
+  .section-head p{ margin-top:14px; color:var(--ink-dim); font-size:15.5px; line-height:1.6; }
+
+  .feature-grid{ display:grid; grid-template-columns:repeat(4,1fr); gap:16px; }
+  .feature-card{ background:var(--surface); border:1px solid var(--border-soft); border-radius:14px; padding:26px 22px; border-top:3px solid var(--accent-color, var(--violet)); transition:transform .18s ease, border-color .18s ease; }
+  .feature-card:hover{ transform:translateY(-4px); }
+  .feature-icon{ width:38px; height:38px; border-radius:10px; display:flex; align-items:center; justify-content:center; margin-bottom:18px; background:var(--icon-bg); color:var(--icon-fg); }
+  .feature-card h3{ font-family:var(--font-display); font-size:16px; font-weight:600; margin-bottom:9px; }
+  .feature-card p{ font-size:13.5px; color:var(--ink-dim); line-height:1.6; }
+
+  .flow{ display:flex; flex-direction:column; border:1px solid var(--border-soft); border-radius:14px; overflow:hidden; }
+  .flow-step{ display:grid; grid-template-columns:40px 1fr auto; align-items:center; gap:18px; padding:18px 24px; background:var(--surface); border-bottom:1px solid var(--border-soft); }
+  .flow-step:last-child{ border-bottom:none; background:var(--surface-2); }
+  .flow-step-idx{ width:26px; height:26px; border-radius:7px; background:var(--violet-soft); color:var(--violet); font-family:var(--font-mono); font-size:11px; font-weight:700; display:flex; align-items:center; justify-content:center; }
+  .flow-step-label{ font-size:14px; color:var(--ink); }
+  .flow-step-label span{ color:var(--ink-dim); font-size:13px; }
+  .flow-step-time{ font-family:var(--font-mono); font-size:12px; font-weight:600; color:var(--mint); background:var(--mint-soft); padding:4px 10px; border-radius:20px; }
+
+  .stack-grid{ display:grid; grid-template-columns:repeat(3,1fr); gap:20px; }
+  .stack-card{ border:1px solid var(--border-soft); border-radius:14px; padding:24px 22px; background:var(--surface); }
+  .stack-card h4{ font-family:var(--font-display); font-size:12px; font-weight:600; text-transform:uppercase; letter-spacing:0.05em; color:var(--ink-dim); margin-bottom:16px; }
+  .pill-list{ display:flex; flex-wrap:wrap; gap:8px; }
+  .pill{ font-family:var(--font-mono); font-size:12px; font-weight:500; padding:6px 11px; border:1px solid var(--border); border-radius:20px; color:var(--ink-dim); }
+
+  .cta-band{ display:flex; align-items:center; justify-content:space-between; border:1px solid var(--border-soft); border-radius:18px; padding:44px 48px; background:linear-gradient(135deg, rgba(124,92,255,0.14) 0%, rgba(0,230,168,0.08) 100%); }
+  .cta-band h3{ font-family:var(--font-display); font-size:27px; font-weight:700; max-width:420px; letter-spacing:-0.01em; }
+  .cta-band p{ color:var(--ink-dim); font-size:14px; margin-top:8px; }
+
+  footer{ border-top:1px solid var(--border-soft); padding:40px 32px; }
+  .footer-inner{ max-width:1240px; margin:0 auto; display:flex; justify-content:space-between; align-items:center; }
+  .footer-inner .logo{ font-size:15px; }
+  .footer-links{ display:flex; gap:24px; }
+  .footer-links a{ font-size:13px; color:var(--ink-faint); }
+  .footer-links a:hover{ color:var(--ink-dim); }
+
+  /* ---------- AUTH ---------- */
+  .auth-wrap{ min-height:calc(100vh - 66px); display:flex; align-items:center; justify-content:center; padding:60px 24px; }
+  .auth-card{ width:100%; max-width:390px; background:var(--surface); border:1px solid var(--border-soft); border-radius:18px; padding:36px 34px; }
+  .auth-bar{ width:40px; height:40px; border-radius:11px; background:var(--grad-brand); margin-bottom:22px; }
+  .auth-card h2{ font-family:var(--font-display); font-size:26px; font-weight:700; letter-spacing:-0.01em; }
+  .auth-card > p{ color:var(--ink-dim); font-size:13.5px; margin-top:8px; margin-bottom:30px; }
+  .field{ margin-bottom:16px; }
+  .field label{ display:block; font-size:12.5px; font-weight:500; color:var(--ink-dim); margin-bottom:7px; }
+  .field input{ width:100%; background:var(--void); border:1px solid var(--border); border-radius:8px; padding:11px 13px; color:var(--ink); font-size:13.5px; transition:border-color .15s ease; }
+  .field input::placeholder{ color:var(--ink-faint); }
+  .field input:focus{ outline:none; border-color:var(--violet); }
+  .auth-card .btn-primary{ margin-top:8px; padding:12px; font-size:13.5px; border-radius:9px; }
+  .auth-switch{ text-align:center; margin-top:22px; font-size:13px; color:var(--ink-dim); }
+  .auth-switch a{ color:var(--mint); font-weight:600; }
+  .auth-fineprint{ text-align:center; margin-top:24px; font-size:11.5px; color:var(--ink-faint); line-height:1.6; }
+
+  /* ---------- TRADE TERMINAL ---------- */
+  .term{ display:grid; grid-template-columns:220px 1fr 300px; height:calc(100vh - 66px - 40px); }
+  .term-col{ border-right:1px solid var(--border-soft); overflow-y:auto; background:var(--surface); }
+  .term-col:last-child{ border-right:none; }
+  .term-search{ padding:14px; border-bottom:1px solid var(--border-soft); }
+  .term-search input{ width:100%; background:var(--void); border:1px solid var(--border); border-radius:7px; padding:8px 10px; font-size:12.5px; color:var(--ink); }
+  .market-row{ display:flex; justify-content:space-between; align-items:center; padding:11px 14px; border-bottom:1px solid var(--border-soft); cursor:pointer; border-left:2px solid transparent; }
+  .market-row:hover{ background:var(--surface-2); }
+  .market-row.active{ background:var(--violet-soft); border-left:2px solid var(--violet); }
+  .market-row .pair{ font-size:12.5px; font-weight:600; }
+  .market-row .sub{ font-family:var(--font-mono); font-size:10.5px; color:var(--ink-faint); }
+  .market-row .right{ text-align:right; }
+  .market-row .px{ font-family:var(--font-mono); font-size:12px; }
+  .market-row .chg{ font-family:var(--font-mono); font-size:10.5px; font-weight:600; }
+
+  .term-center{ display:flex; flex-direction:column; background:var(--void); }
+  .pair-header{ display:flex; align-items:center; gap:30px; padding:16px 20px; border-bottom:1px solid var(--border-soft); background:var(--surface); }
+  .pair-header .name{ font-family:var(--font-display); font-size:17px; font-weight:700; }
+  .pair-header .name span{ color:var(--ink-faint); font-weight:400; font-size:12px; font-family:var(--font-body); }
+  .pair-header .price{ font-family:var(--font-mono); font-size:21px; font-weight:700; color:var(--mint); }
+  .pair-header .stat-label{ font-size:10px; color:var(--ink-faint); text-transform:uppercase; letter-spacing:.04em; }
+  .pair-header .stat-value{ font-family:var(--font-mono); font-size:12.5px; font-weight:600; margin-top:2px; }
+
+  .chart-area{ flex:1; padding:18px 20px; border-bottom:1px solid var(--border-soft); min-height:280px; }
+  .order-entry{ padding:18px 20px; background:var(--surface); }
+  .side-tabs{ display:flex; gap:4px; background:var(--void); border:1px solid var(--border); border-radius:9px; padding:4px; margin-bottom:16px; }
+  .side-tab{ flex:1; text-align:center; padding:9px; border-radius:6px; font-size:12.5px; font-weight:700; color:var(--ink-dim); }
+  .side-tab.buy-active{ background:var(--mint); color:#04231A; }
+  .side-tab.sell-active{ background:var(--rose); color:#2B0A10; }
+  .type-tabs{ display:flex; gap:18px; margin-bottom:16px; }
+  .type-tab{ font-size:12px; font-weight:500; color:var(--ink-faint); padding-bottom:6px; border-bottom:2px solid transparent; }
+  .type-tab.current{ color:var(--ink); border-color:var(--violet); }
+  .oe-field{ margin-bottom:12px; }
+  .oe-field label{ display:flex; justify-content:space-between; font-size:11.5px; color:var(--ink-faint); margin-bottom:6px; }
+  .oe-field .inputbox{ display:flex; align-items:center; background:var(--void); border:1px solid var(--border); border-radius:8px; padding:10px 12px; }
+  .oe-field .inputbox input{ flex:1; background:none; border:none; color:var(--ink); font-family:var(--font-mono); font-size:13px; }
+  .oe-field .inputbox input:focus{ outline:none; }
+  .oe-field .unit{ font-family:var(--font-mono); font-size:11px; color:var(--ink-faint); }
+  .oe-submit{ width:100%; padding:12px; border-radius:9px; font-size:13.5px; font-weight:700; margin-top:8px; transition:filter .15s ease; }
+  .oe-submit:hover{ filter:brightness(1.08); }
+  .oe-submit.buy{ background:var(--mint); color:#04231A; }
+  .oe-submit.sell{ background:var(--rose); color:#2B0A10; }
+
+  .term-right{ display:flex; flex-direction:column; }
+  .ob-header{ display:flex; justify-content:space-between; padding:12px 14px 8px; font-family:var(--font-mono); font-size:10px; color:var(--ink-faint); text-transform:uppercase; }
+  .ob-row{ position:relative; display:flex; justify-content:space-between; padding:3.5px 14px; font-family:var(--font-mono); font-size:11.5px; }
+  .ob-row .depth-bar{ position:absolute; top:0; bottom:0; right:0; opacity:.16; }
+  .ob-row.ask .depth-bar{ background:var(--rose); }
+  .ob-row.bid .depth-bar{ background:var(--mint); }
+  .ob-row .price{ position:relative; z-index:1; font-weight:600; }
+  .ob-row.ask .price{ color:var(--rose); } .ob-row.bid .price{ color:var(--mint); }
+  .ob-row .qty{ position:relative; z-index:1; color:var(--ink-dim); }
+  .ob-spread{ display:flex; justify-content:center; gap:8px; padding:9px 14px; border-top:1px solid var(--border-soft); border-bottom:1px solid var(--border-soft); font-family:var(--font-mono); font-size:12px; color:var(--ink-faint); margin:4px 0; background:var(--violet-soft); }
+  .trades-header{ padding:12px 14px 8px; font-size:10px; color:var(--ink-faint); text-transform:uppercase; letter-spacing:.04em; border-top:1px solid var(--border-soft); margin-top:8px; }
+  .trade-row{ display:flex; justify-content:space-between; padding:3.5px 14px; font-family:var(--font-mono); font-size:11px; }
+  .trade-row .t-price.up{ color:var(--mint); font-weight:600; } .trade-row .t-price.down{ color:var(--rose); font-weight:600; }
+  .trade-row .t-time{ color:var(--ink-faint); }
+
+  .term-bottom{ border-top:1px solid var(--border-soft); padding:0 20px; background:var(--surface); }
+  .tb-tabs{ display:flex; gap:24px; padding:11px 0; }
+  .tb-tab{ font-size:12.5px; font-weight:500; color:var(--ink-faint); }
+  .tb-tab.current{ color:var(--ink); }
+  table.data-table{ width:100%; border-collapse:collapse; }
+  table.data-table th{ text-align:left; font-size:10.5px; text-transform:uppercase; letter-spacing:.04em; color:var(--ink-faint); font-weight:600; padding:9px 6px; border-bottom:1px solid var(--border-soft); }
+  table.data-table td{ padding:10px 6px; font-family:var(--font-mono); font-size:12px; border-bottom:1px solid var(--border-soft); color:var(--ink-dim); }
+  table.data-table td.strong{ color:var(--ink); font-weight:600; }
+  .status-chip{ font-family:var(--font-body); font-size:10.5px; font-weight:600; padding:3px 9px; border-radius:20px; }
+  .status-chip.open{ background:var(--amber-soft); color:var(--amber); }
+  .status-chip.filled{ background:var(--mint-soft); color:var(--mint); }
+
+  /* ---------- MARKETS / PORTFOLIO PAGES ---------- */
+  .page-wrap{ max-width:1160px; margin:0 auto; padding:52px 32px 84px; }
+  .page-head{ display:flex; justify-content:space-between; align-items:flex-end; margin-bottom:30px; }
+  .page-head h1{ font-family:var(--font-display); font-size:29px; font-weight:700; letter-spacing:-0.01em; }
+  .page-head p{ color:var(--ink-dim); font-size:13.5px; margin-top:6px; }
+  .search-bar{ background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:9px 14px; font-size:13px; color:var(--ink-faint); width:240px; }
+  .panel{ border:1px solid var(--border-soft); border-radius:14px; overflow:hidden; background:var(--surface); }
+  .panel table.data-table th, .panel table.data-table td{ padding:13px 18px; }
+  .panel table.data-table tr:last-child td{ border-bottom:none; }
+  .trade-btn{ font-size:11.5px; font-weight:600; padding:6px 14px; border-radius:7px; border:1px solid var(--border); color:var(--ink); }
+  .trade-btn:hover{ border-color:var(--violet); color:var(--violet); background:var(--violet-soft); }
+
+  .balance-summary{ display:grid; grid-template-columns:repeat(3,1fr); gap:18px; margin-bottom:34px; }
+  .balance-card{ border:1px solid var(--border-soft); border-left:3px solid var(--accent-color); border-radius:14px; padding:22px; background:var(--surface); }
+  .balance-card .lbl{ font-size:11.5px; color:var(--ink-faint); text-transform:uppercase; letter-spacing:.04em; }
+  .balance-card .val{ font-family:var(--font-mono); font-size:25px; font-weight:700; margin-top:10px; color:var(--ink); }
+
+  .asset-icon{ width:28px; height:28px; border-radius:8px; background:var(--surface-3); display:inline-flex; align-items:center; justify-content:center; font-family:var(--font-mono); font-weight:700; font-size:10.5px; margin-right:10px; color:var(--violet); }
+
+  @media (max-width: 980px){
+    .hero{ grid-template-columns:1fr; padding-top:64px; }
+    .feature-grid{ grid-template-columns:1fr 1fr; }
+    .stack-grid{ grid-template-columns:1fr; }
+    .term{ grid-template-columns:1fr; height:auto; }
+    .nav-links{ display:none; }
+  }
+</style>
+</head>
+<body>
+
+<nav class="nav">
+  <div class="nav-left">
+    <div class="logo"><span class="logo-mark"></span>CEX Trade</div>
+    <div class="nav-links">
+      <a class="nav-link" data-view="landing">Home</a>
+      <a class="nav-link" data-view="trade">Trade</a>
+      <a class="nav-link" data-view="markets">Markets</a>
+      <a class="nav-link" data-view="portfolio">Portfolio</a>
+    </div>
+  </div>
+  <div class="nav-right">
+    <a class="btn btn-ghost" data-view="login">Log in</a>
+    <a class="btn btn-primary" data-view="register">Sign up</a>
+  </div>
+</nav>
+
+<!-- ======================= LANDING ======================= -->
+<div class="view active" id="view-landing">
+
+  <div class="hero">
+    <div>
+      <div class="eyebrow">Matching engine live &middot; ~10ms round trip</div>
+      <h1>Trading infrastructure built for <span class="grad">speed</span>, not shortcuts.</h1>
+      <p>A spot exchange with an in-memory matching engine, crash-safe async settlement, and real-time market data — engineered the way real trading systems are built.</p>
+      <div class="hero-cta">
+        <a class="btn btn-primary" data-view="register">Create an account</a>
+        <a class="btn btn-outline" data-view="trade">Open the terminal</a>
+      </div>
+      <div class="hero-stats">
+        <div class="hero-stat"><div class="hero-stat-label">Order to broadcast</div><div class="hero-stat-value">~10ms</div></div>
+        <div class="hero-stat"><div class="hero-stat-label">Matching engine</div><div class="hero-stat-value">In-RAM</div></div>
+        <div class="hero-stat"><div class="hero-stat-label">Settlement</div><div class="hero-stat-value">Async</div></div>
+      </div>
+    </div>
+
+    <div class="depth-wrap">
+      <div class="depth-head">
+        <span class="depth-pair">SOL / USD &middot; depth</span>
+        <span class="depth-price">$100.42</span>
+      </div>
+      <svg class="depth-svg" viewBox="0 0 400 220" preserveAspectRatio="none">
+        <line x1="200" y1="0" x2="200" y2="220" stroke="#7C5CFF" stroke-width="1" stroke-dasharray="3 4" opacity="0.7"/>
+        <path d="M0,150 L30,148 L60,140 L90,135 L120,120 L150,100 L180,80 L200,60 L200,220 L0,220 Z" fill="#00E6A8" opacity="0.18"/>
+        <path d="M0,150 L30,148 L60,140 L90,135 L120,120 L150,100 L180,80 L200,60" fill="none" stroke="#00E6A8" stroke-width="2"/>
+        <path d="M400,150 L370,146 L340,138 L310,130 L280,112 L250,92 L220,70 L200,60 L200,220 L400,220 Z" fill="#FF4468" opacity="0.18"/>
+        <path d="M400,150 L370,146 L340,138 L310,130 L280,112 L250,92 L220,70 L200,60" fill="none" stroke="#FF4468" stroke-width="2"/>
+      </svg>
+      <div class="depth-caption">
+        <span><span class="bid-lbl">&#9679;</span> Bids &middot; 1,204 SOL</span>
+        <span>Spread 0.02%</span>
+        <span>Asks <span class="ask-lbl">&#9679;</span> &middot; 980 SOL</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="ticker"><div class="ticker-track" id="ticker-track"></div></div>
+
+  <section id="features">
+    <div class="section-head">
+      <div class="section-eyebrow">Capabilities</div>
+      <h2>Everything a spot exchange needs to run for real.</h2>
+      <p>From order matching to crash recovery, each layer is built to behave the way production trading systems behave — not a demo approximation of one.</p>
+    </div>
+    <div class="feature-grid">
+      <div class="feature-card" style="--accent-color:#7C5CFF;">
+        <div class="feature-icon" style="--icon-bg:var(--violet-soft); --icon-fg:var(--violet);">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M3 17l6-6 4 4 8-8" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M15 7h6v6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </div>
+        <h3>Price-time priority matching</h3>
+        <p>Limit and market orders, partial fills, self-trade prevention, and maker/taker distinction — all resolved in memory.</p>
+      </div>
+      <div class="feature-card" style="--accent-color:#00E6A8;">
+        <div class="feature-icon" style="--icon-bg:var(--mint-soft); --icon-fg:var(--mint);">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M13 2L3 14h7l-1 8 11-14h-8l1-6z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </div>
+        <h3>RAM-first architecture</h3>
+        <p>Orderbook, balances, and market data live in memory. Zero database calls sit in the critical order-placement path.</p>
+      </div>
+      <div class="feature-card" style="--accent-color:#FFB238;">
+        <div class="feature-icon" style="--icon-bg:var(--amber-soft); --icon-fg:var(--amber);">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2"/><path d="M12 7v5l3 3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        </div>
+        <h3>WebSocket market data</h3>
+        <p>Live orderbook pushes, trade broadcasts, and personal balance updates the instant a fill happens.</p>
+      </div>
+      <div class="feature-card" style="--accent-color:#FF4468;">
+        <div class="feature-icon" style="--icon-bg:var(--rose-soft); --icon-fg:var(--rose);">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6l8-4z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+        </div>
+        <h3>Fund locking &amp; auth</h3>
+        <p>Cookie-based JWT auth, balance checks before placement, fund locking, and rate limiting across every route.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="architecture">
+    <div class="section-head">
+      <div class="section-eyebrow">Architecture</div>
+      <h2>How an order actually moves through the system.</h2>
+      <p>Placement is synchronous and instant. Persistence happens after, off the critical path, backed by a crash-safe queue.</p>
+    </div>
+    <div class="flow">
+      <div class="flow-step"><span class="flow-step-idx">01</span><span class="flow-step-label">Validate order &amp; check balance <span>— read straight from the in-memory store</span></span><span class="flow-step-time">~0ms</span></div>
+      <div class="flow-step"><span class="flow-step-idx">02</span><span class="flow-step-label">Lock funds <span>— applied instantly in RAM</span></span><span class="flow-step-time">~0ms</span></div>
+      <div class="flow-step"><span class="flow-step-idx">03</span><span class="flow-step-label">Queue LOCK_AND_CREATE <span>— pushed to BullMQ over Redis</span></span><span class="flow-step-time">~2ms</span></div>
+      <div class="flow-step"><span class="flow-step-idx">04</span><span class="flow-step-label">Matching engine runs <span>— pure in-memory execution</span></span><span class="flow-step-time">~0ms</span></div>
+      <div class="flow-step"><span class="flow-step-idx">05</span><span class="flow-step-label">Queue SETTLE_ORDER &amp; broadcast <span>— orderbook + trades pushed via WebSocket</span></span><span class="flow-step-time">~2ms</span></div>
+      <div class="flow-step"><span class="flow-step-idx">06</span><span class="flow-step-label">Worker persists to Postgres <span>— orders, fills, balances, candles — off the critical path</span></span><span class="flow-step-time">async</span></div>
+    </div>
+  </section>
+
+  <section id="stack">
+    <div class="section-head">
+      <div class="section-eyebrow">Tech stack</div>
+      <h2>Built with a typed, production-grade toolchain.</h2>
+    </div>
+    <div class="stack-grid">
+      <div class="stack-card"><h4>Backend</h4><div class="pill-list"><span class="pill">Node.js</span><span class="pill">Express</span><span class="pill">TypeScript</span><span class="pill">Prisma</span><span class="pill">BullMQ</span><span class="pill">Redis</span><span class="pill">WebSockets</span></div></div>
+      <div class="stack-card"><h4>Frontend</h4><div class="pill-list"><span class="pill">React</span><span class="pill">Vite</span><span class="pill">TypeScript</span><span class="pill">Tailwind CSS</span></div></div>
+      <div class="stack-card"><h4>Infrastructure</h4><div class="pill-list"><span class="pill">PostgreSQL</span><span class="pill">Supabase</span><span class="pill">Docker</span><span class="pill">Redis AOF</span></div></div>
+    </div>
+  </section>
+
+  <section>
+    <div class="cta-band">
+      <div><h3>Watch the orderbook move in real time.</h3><p>Open the terminal and place a live-styled order — no setup required.</p></div>
+      <a class="btn btn-primary" data-view="trade" style="padding:13px 26px; border-radius:9px;">Open terminal &rarr;</a>
+    </div>
+  </section>
+</div>
+
+<!-- ======================= LOGIN ======================= -->
+<div class="view" id="view-login">
+  <div class="auth-wrap">
+    <div class="auth-card">
+      <div class="auth-bar"></div>
+      <h2>Log in</h2>
+      <p>Welcome back. Your positions are exactly where you left them.</p>
+      <div class="field"><label>Email</label><input type="email" placeholder="you@example.com"></div>
+      <div class="field"><label>Password</label><input type="password" placeholder="&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;"></div>
+      <button class="btn btn-primary btn-block">Log in</button>
+      <p class="auth-switch">New here? <a data-view="register">Create an account</a></p>
+      <p class="auth-fineprint">Protected by cookie-based JWT authentication.<br>Rate limits apply to repeated attempts.</p>
+    </div>
+  </div>
+</div>
+
+<!-- ======================= REGISTER ======================= -->
+<div class="view" id="view-register">
+  <div class="auth-wrap">
+    <div class="auth-card">
+      <div class="auth-bar"></div>
+      <h2>Create an account</h2>
+      <p>Set up your account to start placing orders on the exchange.</p>
+      <div class="field"><label>Full name</label><input type="text" placeholder="Umang Khemka"></div>
+      <div class="field"><label>Email</label><input type="email" placeholder="you@example.com"></div>
+      <div class="field"><label>Password</label><input type="password" placeholder="At least 8 characters"></div>
+      <button class="btn btn-primary btn-block">Create account</button>
+      <p class="auth-switch">Already trading? <a data-view="login">Log in</a></p>
+      <p class="auth-fineprint">By continuing you agree to the terms of service and acknowledge the risk disclosures for spot trading.</p>
+    </div>
+  </div>
+</div>
+
+<!-- ======================= TRADE TERMINAL ======================= -->
+<div class="view" id="view-trade">
+  <div class="ticker" style="border-top:none;"><div class="ticker-track" id="ticker-track-2"></div></div>
+
+  <div class="term">
+    <div class="term-col">
+      <div class="term-search"><input placeholder="Search markets&hellip;"></div>
+      <div class="market-row active"><div><div class="pair">SOL/USD</div><div class="sub">Vol 84.2K</div></div><div class="right"><div class="px">100.42</div><div class="chg" style="color:var(--mint)">+2.14%</div></div></div>
+      <div class="market-row"><div><div class="pair">BTC/USD</div><div class="sub">Vol 12.6K</div></div><div class="right"><div class="px">64,930</div><div class="chg" style="color:var(--mint)">+0.86%</div></div></div>
+      <div class="market-row"><div><div class="pair">ETH/USD</div><div class="sub">Vol 41.9K</div></div><div class="right"><div class="px">3,182.5</div><div class="chg" style="color:var(--rose)">&minus;1.02%</div></div></div>
+      <div class="market-row"><div><div class="pair">AVAX/USD</div><div class="sub">Vol 9.4K</div></div><div class="right"><div class="px">27.88</div><div class="chg" style="color:var(--rose)">&minus;0.44%</div></div></div>
+      <div class="market-row"><div><div class="pair">DOGE/USD</div><div class="sub">Vol 210K</div></div><div class="right"><div class="px">0.1142</div><div class="chg" style="color:var(--mint)">+3.61%</div></div></div>
+    </div>
+
+    <div class="term-col term-center">
+      <div class="pair-header">
+        <div class="name">SOL/USD <span>Solana</span></div>
+        <div class="price">$100.42</div>
+        <div><div class="stat-label">24h change</div><div class="stat-value" style="color:var(--mint)">+2.14%</div></div>
+        <div><div class="stat-label">24h high</div><div class="stat-value">102.90</div></div>
+        <div><div class="stat-label">24h low</div><div class="stat-value">96.15</div></div>
+        <div><div class="stat-label">24h volume</div><div class="stat-value">84,204 SOL</div></div>
+      </div>
+
+      <div class="chart-area">
+        <svg viewBox="0 0 720 260" width="100%" height="100%" preserveAspectRatio="none">
+          <g stroke="#1F1F2C" stroke-width="1"><line x1="0" y1="40" x2="720" y2="40"/><line x1="0" y1="90" x2="720" y2="90"/><line x1="0" y1="140" x2="720" y2="140"/><line x1="0" y1="190" x2="720" y2="190"/><line x1="0" y1="240" x2="720" y2="240"/></g>
+          <g stroke-width="1.5">
+            <line x1="20" y1="150" x2="20" y2="190" stroke="#00E6A8"/><rect x="15" y="160" width="10" height="20" fill="#00E6A8"/>
+            <line x1="45" y1="140" x2="45" y2="175" stroke="#FF4468"/><rect x="40" y="145" width="10" height="20" fill="#FF4468"/>
+            <line x1="70" y1="120" x2="70" y2="165" stroke="#00E6A8"/><rect x="65" y="130" width="10" height="25" fill="#00E6A8"/>
+            <line x1="95" y1="110" x2="95" y2="145" stroke="#00E6A8"/><rect x="90" y="115" width="10" height="20" fill="#00E6A8"/>
+            <line x1="120" y1="120" x2="120" y2="155" stroke="#FF4468"/><rect x="115" y="125" width="10" height="20" fill="#FF4468"/>
+            <line x1="145" y1="95" x2="145" y2="135" stroke="#00E6A8"/><rect x="140" y="100" width="10" height="25" fill="#00E6A8"/>
+            <line x1="170" y1="85" x2="170" y2="120" stroke="#00E6A8"/><rect x="165" y="90" width="10" height="20" fill="#00E6A8"/>
+            <line x1="195" y1="100" x2="195" y2="130" stroke="#FF4468"/><rect x="190" y="105" width="10" height="18" fill="#FF4468"/>
+            <line x1="220" y1="80" x2="220" y2="115" stroke="#00E6A8"/><rect x="215" y="85" width="10" height="22" fill="#00E6A8"/>
+            <line x1="245" y1="70" x2="245" y2="100" stroke="#00E6A8"/><rect x="240" y="75" width="10" height="18" fill="#00E6A8"/>
+            <line x1="270" y1="90" x2="270" y2="120" stroke="#FF4468"/><rect x="265" y="95" width="10" height="18" fill="#FF4468"/>
+            <line x1="295" y1="75" x2="295" y2="110" stroke="#00E6A8"/><rect x="290" y="80" width="10" height="22" fill="#00E6A8"/>
+            <line x1="320" y1="60" x2="320" y2="95" stroke="#00E6A8"/><rect x="315" y="65" width="10" height="20" fill="#00E6A8"/>
+            <line x1="345" y1="70" x2="345" y2="105" stroke="#FF4468"/><rect x="340" y="75" width="10" height="20" fill="#FF4468"/>
+            <line x1="370" y1="55" x2="370" y2="90" stroke="#00E6A8"/><rect x="365" y="60" width="10" height="20" fill="#00E6A8"/>
+            <line x1="395" y1="45" x2="395" y2="80" stroke="#00E6A8"/><rect x="390" y="50" width="10" height="20" fill="#00E6A8"/>
+            <line x1="420" y1="60" x2="420" y2="90" stroke="#FF4468"/><rect x="415" y="65" width="10" height="16" fill="#FF4468"/>
+            <line x1="445" y1="40" x2="445" y2="75" stroke="#00E6A8"/><rect x="440" y="45" width="10" height="20" fill="#00E6A8"/>
+          </g>
+          <line x1="0" y1="45" x2="720" y2="45" stroke="#7C5CFF" stroke-width="1" stroke-dasharray="4 4" opacity="0.8"/>
+        </svg>
+      </div>
+
+      <div class="order-entry">
+        <div class="side-tabs"><div class="side-tab buy-active">Buy</div><div class="side-tab">Sell</div></div>
+        <div class="type-tabs"><div class="type-tab current">Limit</div><div class="type-tab">Market</div></div>
+        <div class="oe-field"><label><span>Price</span><span>USD</span></label><div class="inputbox"><input value="100.42"><span class="unit">USD</span></div></div>
+        <div class="oe-field"><label><span>Amount</span><span>Available: 5.00 SOL</span></label><div class="inputbox"><input value="1.5"><span class="unit">SOL</span></div></div>
+        <div class="oe-field"><label><span>Total</span><span></span></label><div class="inputbox"><input value="150.63" disabled><span class="unit">USD</span></div></div>
+        <button class="oe-submit buy">Buy SOL</button>
+      </div>
+    </div>
+
+    <div class="term-col term-right">
+      <div class="ob-header"><span>Price (USD)</span><span>Qty (SOL)</span></div>
+      <div>
+        <div class="ob-row ask"><div class="depth-bar" style="width:35%"></div><span class="price">100.58</span><span class="qty">12.40</span></div>
+        <div class="ob-row ask"><div class="depth-bar" style="width:48%"></div><span class="price">100.55</span><span class="qty">18.10</span></div>
+        <div class="ob-row ask"><div class="depth-bar" style="width:28%"></div><span class="price">100.51</span><span class="qty">9.62</span></div>
+        <div class="ob-row ask"><div class="depth-bar" style="width:60%"></div><span class="price">100.47</span><span class="qty">24.30</span></div>
+        <div class="ob-row ask"><div class="depth-bar" style="width:20%"></div><span class="price">100.44</span><span class="qty">6.80</span></div>
+      </div>
+      <div class="ob-spread">Spread <span style="color:var(--violet); font-weight:600;">0.02 &middot; 0.02%</span></div>
+      <div>
+        <div class="ob-row bid"><div class="depth-bar" style="width:52%"></div><span class="price">100.40</span><span class="qty">20.15</span></div>
+        <div class="ob-row bid"><div class="depth-bar" style="width:33%"></div><span class="price">100.37</span><span class="qty">11.90</span></div>
+        <div class="ob-row bid"><div class="depth-bar" style="width:64%"></div><span class="price">100.33</span><span class="qty">28.60</span></div>
+        <div class="ob-row bid"><div class="depth-bar" style="width:22%"></div><span class="price">100.29</span><span class="qty">7.40</span></div>
+        <div class="ob-row bid"><div class="depth-bar" style="width:41%"></div><span class="price">100.25</span><span class="qty">15.20</span></div>
+      </div>
+      <div class="trades-header">Recent trades</div>
+      <div>
+        <div class="trade-row"><span class="t-price up">100.42</span><span class="qty">0.84</span><span class="t-time">12:04:31</span></div>
+        <div class="trade-row"><span class="t-price down">100.39</span><span class="qty">2.10</span><span class="t-time">12:04:27</span></div>
+        <div class="trade-row"><span class="t-price up">100.41</span><span class="qty">0.55</span><span class="t-time">12:04:22</span></div>
+        <div class="trade-row"><span class="t-price up">100.40</span><span class="qty">1.32</span><span class="t-time">12:04:18</span></div>
+        <div class="trade-row"><span class="t-price down">100.36</span><span class="qty">3.04</span><span class="t-time">12:04:09</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="term-bottom">
+    <div class="tb-tabs"><div class="tb-tab current">Open orders (2)</div><div class="tb-tab">Order history</div><div class="tb-tab">Fills</div></div>
+    <table class="data-table">
+      <thead><tr><th>Pair</th><th>Type</th><th>Side</th><th>Price</th><th>Amount</th><th>Filled</th><th>Status</th><th></th></tr></thead>
+      <tbody>
+        <tr><td class="strong">SOL/USD</td><td>Limit</td><td style="color:var(--mint)">Buy</td><td>99.80</td><td>2.00</td><td>0.00</td><td><span class="status-chip open">Open</span></td><td><a class="trade-btn">Cancel</a></td></tr>
+        <tr><td class="strong">BTC/USD</td><td>Limit</td><td style="color:var(--rose)">Sell</td><td>65,200</td><td>0.05</td><td>0.02</td><td><span class="status-chip open">Open</span></td><td><a class="trade-btn">Cancel</a></td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- ======================= MARKETS ======================= -->
+<div class="view" id="view-markets">
+  <div class="page-wrap">
+    <div class="page-head">
+      <div><h1>Markets</h1><p>All trading pairs available on the exchange.</p></div>
+      <input class="search-bar" placeholder="Search pair&hellip;">
+    </div>
+    <div class="panel">
+      <table class="data-table">
+        <thead><tr><th>Pair</th><th>Price</th><th>24h change</th><th>24h high</th><th>24h low</th><th>24h volume</th><th></th></tr></thead>
+        <tbody>
+          <tr><td class="strong">SOL/USD</td><td class="strong">100.42</td><td style="color:var(--mint)">+2.14%</td><td>102.90</td><td>96.15</td><td>84,204</td><td><a class="trade-btn" data-view="trade">Trade</a></td></tr>
+          <tr><td class="strong">BTC/USD</td><td class="strong">64,930.00</td><td style="color:var(--mint)">+0.86%</td><td>65,410</td><td>63,880</td><td>12,608</td><td><a class="trade-btn" data-view="trade">Trade</a></td></tr>
+          <tr><td class="strong">ETH/USD</td><td class="strong">3,182.50</td><td style="color:var(--rose)">&minus;1.02%</td><td>3,240</td><td>3,150</td><td>41,902</td><td><a class="trade-btn" data-view="trade">Trade</a></td></tr>
+          <tr><td class="strong">AVAX/USD</td><td class="strong">27.88</td><td style="color:var(--rose)">&minus;0.44%</td><td>28.40</td><td>27.10</td><td>9,412</td><td><a class="trade-btn" data-view="trade">Trade</a></td></tr>
+          <tr><td class="strong">DOGE/USD</td><td class="strong">0.1142</td><td style="color:var(--mint)">+3.61%</td><td>0.1180</td><td>0.1098</td><td>210,340</td><td><a class="trade-btn" data-view="trade">Trade</a></td></tr>
+          <tr><td class="strong">LINK/USD</td><td class="strong">14.22</td><td style="color:var(--mint)">+0.92%</td><td>14.55</td><td>13.98</td><td>18,770</td><td><a class="trade-btn" data-view="trade">Trade</a></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- ======================= PORTFOLIO ======================= -->
+<div class="view" id="view-portfolio">
+  <div class="page-wrap">
+    <div class="page-head">
+      <div><h1>Portfolio</h1><p>Your balances across every asset.</p></div>
+      <a class="btn btn-primary" style="padding:10px 18px; border-radius:8px;">Deposit funds</a>
+    </div>
+    <div class="balance-summary">
+      <div class="balance-card" style="--accent-color:#7C5CFF;"><div class="lbl">Estimated total value</div><div class="val">$14,208.62</div></div>
+      <div class="balance-card" style="--accent-color:#00E6A8;"><div class="lbl">Available balance</div><div class="val">$12,940.10</div></div>
+      <div class="balance-card" style="--accent-color:#FFB238;"><div class="lbl">Locked in orders</div><div class="val">$1,268.52</div></div>
+    </div>
+    <div class="panel">
+      <table class="data-table">
+        <thead><tr><th>Asset</th><th>Available</th><th>Locked</th><th>Total</th><th>Value (USD)</th><th></th></tr></thead>
+        <tbody>
+          <tr><td class="strong"><span class="asset-icon">$</span>USD</td><td>10,940.10</td><td>150.00</td><td>11,090.10</td><td>11,090.10</td><td><a class="trade-btn">Deposit</a></td></tr>
+          <tr><td class="strong"><span class="asset-icon">S</span>SOL</td><td>5.00</td><td>2.00</td><td>7.00</td><td>703.00</td><td><a class="trade-btn" data-view="trade">Trade</a></td></tr>
+          <tr><td class="strong"><span class="asset-icon">B</span>BTC</td><td>0.021</td><td>0.005</td><td>0.026</td><td>1,688.18</td><td><a class="trade-btn" data-view="trade">Trade</a></td></tr>
+          <tr><td class="strong"><span class="asset-icon">E</span>ETH</td><td>0.22</td><td>0.00</td><td>0.22</td><td>700.15</td><td><a class="trade-btn" data-view="trade">Trade</a></td></tr>
+          <tr><td class="strong"><span class="asset-icon">A</span>AVAX</td><td>0.98</td><td>0.00</td><td>0.98</td><td>27.32</td><td><a class="trade-btn" data-view="trade">Trade</a></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<footer id="site-footer">
+  <div class="footer-inner">
+    <div class="logo"><span class="logo-mark"></span>CEX Trade</div>
+    <div class="footer-links">
+      <a href="#" onclick="return false;">Docs</a>
+      <a href="#" onclick="return false;">GitHub</a>
+      <a href="#" onclick="return false;">API reference</a>
+      <a href="#" onclick="return false;">Status</a>
+    </div>
+  </div>
+</footer>
+
+<script>
+  const views = document.querySelectorAll('.view');
+  const navLinks = document.querySelectorAll('.nav-link');
+  function showView(name){
+    views.forEach(v => v.classList.toggle('active', v.id === 'view-' + name));
+    navLinks.forEach(l => l.classList.toggle('current', l.dataset.view === name));
+    document.getElementById('site-footer').style.display = (name === 'landing') ? '' : 'none';
+    window.scrollTo(0,0);
+  }
+  document.querySelectorAll('[data-view]').forEach(el => {
+    el.addEventListener('click', (e) => { e.preventDefault(); showView(el.dataset.view); });
+  });
+  showView('landing');
+
+  const tickerData = [
+    {p:'SOL/USD', px:'100.42', chg:'+2.14%', up:true},
+    {p:'BTC/USD', px:'64,930.00', chg:'+0.86%', up:true},
+    {p:'ETH/USD', px:'3,182.50', chg:'-1.02%', up:false},
+    {p:'AVAX/USD', px:'27.88', chg:'-0.44%', up:false},
+    {p:'DOGE/USD', px:'0.1142', chg:'+3.61%', up:true},
+    {p:'LINK/USD', px:'14.22', chg:'+0.92%', up:true},
+  ];
+  function renderTicker(id){
+    const el = document.getElementById(id);
+    if(!el) return;
+    const items = tickerData.map(t => `<span class="ticker-item">${t.p} <b>${t.px}</b> <span class="${t.up?'up':'down'}">${t.chg}</span></span>`).join('');
+    el.innerHTML = items + items;
+  }
+  renderTicker('ticker-track');
+  renderTicker('ticker-track-2');
+</script>
+
+</body>
+</html>

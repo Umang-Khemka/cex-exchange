@@ -1,155 +1,426 @@
-import { useState }      from "react";
-import { Star, X }       from "lucide-react";
-import { TradingChart }  from "../components/TradingChart";
-import { OrderBook }     from "../components/OrderBook";
-import { OrderForm }     from "../components/OrderForm";
-import { MarketTrades }  from "../components/MarketTrades";
-import { cn }            from "../lib/utils";
+import { useState, useEffect } from "react";
+import { ChevronDown, X, RefreshCw } from "lucide-react";
+import { cn } from "../lib/utils";
+import { OrderBook } from "../components/OrderBook";
+import { OrderForm } from "../components/OrderForm";
+import { TradingChart } from "../components/TradingChart";
+import { MarketTrades } from "../components/MarketTrades";
+import { api } from "../lib/api";
+import type {
+  MarketTicker,
+  OrderItem,
+  FillItem,
+  BalancesMap,
+} from "../types";
 
-type ActivityTab = "open" | "history" | "fills";
+type ActivityTab = "open" | "history" | "fills" | "balances";
 
-const openOrders = [
-  { market: "SOL/USD", type: "Limit", side: "Buy",  price: "$143.20", filled: "0.00 / 4.00 SOL", status: "Open"    },
-  { market: "BTC/USD", type: "Limit", side: "Sell", price: "$68,500", filled: "0.01 / 0.05 BTC", status: "Partial" },
-];
+const MARKETS = ["SOL/USD", "BTC/USD", "ETH/USD", "AXIS/USD"];
 
 export function TradePage() {
-  const [tab, setTab] = useState<ActivityTab>("open");
+  const [selectedMarket, setSelectedMarket] = useState("SOL/USD");
+  const [isMarketDropdownOpen, setIsMarketDropdownOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState<ActivityTab>("open");
+
+  const [markets, setMarkets] = useState<MarketTicker[]>([]);
+  const [openOrders, setOpenOrders] = useState<OrderItem[]>([]);
+  const [fills, setFills] = useState<FillItem[]>([]);
+  const [balances, setBalances] = useState<BalancesMap>({});
+
+  // Input states for click-to-fill from Orderbook
+  const [prefilledPrice, setPrefilledPrice] = useState<number | undefined>(undefined);
+  const [prefilledQty, setPrefilledQty] = useState<number | undefined>(undefined);
+
+  const loadData = async () => {
+    const [mkts, ords, fls, bals] = await Promise.all([
+      api.getMarkets(),
+      api.getOrders(),
+      api.getFills(),
+      api.getBalances(),
+    ]);
+    setMarkets(mkts);
+    setOpenOrders(ords);
+    setFills(fls);
+    setBalances(bals);
+  };
+
+  useEffect(() => {
+    loadData();
+  }, [selectedMarket]);
+
+  const currentTicker =
+    markets.find((m) => m.symbol === selectedMarket) || {
+      symbol: selectedMarket,
+      lastPrice: 148.64,
+      change24h: 4.82,
+      high24h: 151.23,
+      low24h: 139.87,
+      volume24h: 24820000,
+    };
+
+  const isPositive = currentTicker.change24h >= 0;
+
+  const handleCancelOrder = async (orderId: number) => {
+    await api.cancelOrder(orderId);
+    const ords = await api.getOrders();
+    setOpenOrders(ords);
+  };
+
+  const activeOpenOrders = openOrders.filter(
+    (o) => o.status === "OPEN" || o.status === "PARTIALLY_FILLED"
+  );
 
   return (
-    <div className="flex flex-col h-full overflow-hidden">
-      {/* Market header */}
-      <div className="flex items-center gap-5 px-4 py-2.5 bg-zinc-900 border-b border-zinc-800 flex-shrink-0 overflow-x-auto no-scrollbar">
-        <div className="flex items-center gap-2.5 flex-shrink-0">
-          <div className="w-8 h-8 rounded-full bg-purple-500/15 border border-purple-500/20 flex items-center justify-center text-purple-400 text-xs font-bold">
-            S
-          </div>
-          <div>
-            <div className="flex items-center gap-1.5">
-              <span className="text-sm font-bold">SOL / USD</span>
-              <span className="text-[10px] px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400">Spot</span>
+    <div className="flex flex-col h-full bg-void text-bone overflow-hidden select-none">
+      {/* ── Top Market Bar ── */}
+      <div className="flex items-center gap-4 px-3.5 py-2 bg-surface border-b border-hairline flex-shrink-0 overflow-x-auto no-scrollbar">
+        {/* Market Selector Dropdown */}
+        <div className="relative">
+          <button
+            onClick={() => setIsMarketDropdownOpen(!isMarketDropdownOpen)}
+            className="flex items-center gap-2 px-2 py-1 bg-void border border-hairline hover:border-signal rounded transition-colors focus-visible:ring-1 focus-visible:ring-signal"
+          >
+            <span className="font-display font-bold text-sm tracking-wide text-bone">
+              {selectedMarket}
+            </span>
+            <ChevronDown size={14} className="text-fog" />
+          </button>
+
+          {isMarketDropdownOpen && (
+            <div className="absolute left-0 top-full mt-1 w-48 bg-surface-raised border border-hairline rounded shadow-2xl py-1 z-50">
+              {MARKETS.map((m) => (
+                <button
+                  key={m}
+                  onClick={() => {
+                    setSelectedMarket(m);
+                    setIsMarketDropdownOpen(false);
+                  }}
+                  className={cn(
+                    "w-full text-left px-3 py-1.5 text-xs font-tabular transition-colors flex items-center justify-between",
+                    m === selectedMarket
+                      ? "bg-signal-muted text-signal font-semibold"
+                      : "text-fog hover:text-bone hover:bg-surface"
+                  )}
+                >
+                  <span>{m}</span>
+                  <span className="text-[10px] text-fog">Spot</span>
+                </button>
+              ))}
             </div>
-            <span className="text-[11px] text-zinc-500">Solana</span>
+          )}
+        </div>
+
+        <div className="h-5 w-px bg-hairline flex-shrink-0" />
+
+        {/* Live Price & 24h Change */}
+        <div className="flex items-baseline gap-2 flex-shrink-0">
+          <span className="font-tabular text-base font-bold text-bone">
+            ${currentTicker.lastPrice.toLocaleString(undefined, { minimumFractionDigits: 2 })}
+          </span>
+          <span
+            className={cn(
+              "font-tabular text-xs font-semibold",
+              isPositive ? "text-bid" : "text-ask"
+            )}
+          >
+            {isPositive ? "+" : ""}
+            {currentTicker.change24h.toFixed(2)}%
+          </span>
+        </div>
+
+        <div className="h-5 w-px bg-hairline flex-shrink-0" />
+
+        {/* 24h Stats */}
+        <div className="flex items-center gap-4 text-xs font-tabular flex-shrink-0">
+          <div className="flex flex-col">
+            <span className="text-[10px] text-fog tracking-wider">24H HIGH</span>
+            <span className="text-bone font-medium">
+              ${currentTicker.high24h?.toFixed(2) || "151.23"}
+            </span>
           </div>
-          <button className="text-zinc-600 hover:text-amber-400 transition-colors ml-1">
-            <Star size={13} />
+          <div className="flex flex-col">
+            <span className="text-[10px] text-fog tracking-wider">24H LOW</span>
+            <span className="text-bone font-medium">
+              ${currentTicker.low24h?.toFixed(2) || "139.87"}
+            </span>
+          </div>
+          <div className="flex flex-col">
+            <span className="text-[10px] text-fog tracking-wider">24H VOLUME</span>
+            <span className="text-bone font-medium">
+              ${(currentTicker.volume24h / 1000000).toFixed(2)}M
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* ── Main Trading Grid ── */}
+      <div className="grid grid-cols-1 lg:grid-cols-[210px_1fr_190px_240px] flex-shrink-0 border-b border-hairline h-[380px]">
+        {/* Left: Live Orderbook */}
+        <div className="h-full min-h-0 hidden md:block">
+          <OrderBook
+            market={selectedMarket}
+            onSelectPrice={(p) => setPrefilledPrice(p)}
+            onSelectQty={(q) => setPrefilledQty(q)}
+          />
+        </div>
+
+        {/* Center-Left: Chart */}
+        <div className="h-full min-h-0">
+          <TradingChart market={selectedMarket} currentPrice={currentTicker.lastPrice} />
+        </div>
+
+        {/* Center-Right: Trade Tape */}
+        <div className="h-full min-h-0 hidden lg:block">
+          <MarketTrades market={selectedMarket} currentPrice={currentTicker.lastPrice} />
+        </div>
+
+        {/* Right: Order Form */}
+        <div className="h-full min-h-0">
+          <OrderForm
+            market={selectedMarket}
+            currentPrice={currentTicker.lastPrice}
+            initialPrice={prefilledPrice}
+            initialQty={prefilledQty}
+            onOrderPlaced={loadData}
+          />
+        </div>
+      </div>
+
+      {/* ── Activity Panel (Tabs) ── */}
+      <div className="flex-1 flex flex-col min-h-0 bg-surface">
+        {/* Tabs Bar */}
+        <div className="flex items-center justify-between border-b border-hairline px-2 bg-surface flex-shrink-0">
+          <div className="flex items-center gap-0">
+            {(
+              [
+                ["open", "Open Orders", activeOpenOrders.length],
+                ["history", "Order History", null],
+                ["fills", "Fills", fills.length],
+                ["balances", "Balances", null],
+              ] as [ActivityTab, string, number | null][]
+            ).map(([key, label, count]) => (
+              <button
+                key={key}
+                onClick={() => setActiveTab(key)}
+                className={cn(
+                  "flex items-center gap-1.5 px-3 py-2 text-xs font-medium border-b-2 transition-colors -mb-px focus-visible:ring-1 focus-visible:ring-signal",
+                  activeTab === key
+                    ? "text-bone border-signal font-semibold"
+                    : "text-fog border-transparent hover:text-bone"
+                )}
+              >
+                <span>{label}</span>
+                {count !== null && (
+                  <span className="px-1.5 py-0.2 bg-void border border-hairline text-[10px] font-tabular text-fog rounded">
+                    {count}
+                  </span>
+                )}
+              </button>
+            ))}
+          </div>
+
+          <button
+            onClick={loadData}
+            className="text-fog hover:text-bone p-1 rounded transition-colors focus-visible:ring-1 focus-visible:ring-signal"
+            title="Refresh tables"
+          >
+            <RefreshCw size={13} />
           </button>
         </div>
 
-        <div className="h-7 w-px bg-zinc-800 flex-shrink-0" />
-
-        <div className="flex-shrink-0">
-          <div className="text-lg font-bold font-mono text-emerald-400">$148.64</div>
-          <div className="text-[11px] text-emerald-400">+4.82% · +$6.82</div>
-        </div>
-
-        <div className="h-7 w-px bg-zinc-800 flex-shrink-0" />
-
-        {[
-          ["24H HIGH",   "$151.23"],
-          ["24H LOW",    "$139.87"],
-          ["24H VOLUME", "$24.8M" ],
-          ["MARK PRICE", "$148.61"],
-        ].map(([label, val]) => (
-          <div key={label} className="flex-shrink-0">
-            <div className="text-[10px] text-zinc-600 tracking-wider">{label}</div>
-            <div className="text-[12px] font-mono font-semibold">{val}</div>
-          </div>
-        ))}
-      </div>
-
-      {/* Trading grid */}
-      <div
-        className="grid flex-shrink-0 border-b border-zinc-800"
-        style={{
-          gridTemplateColumns: "1fr 200px 224px 176px",
-          height: "340px",
-          borderTop: "none",
-        }}
-      >
-        <TradingChart />
-        <OrderBook />
-        <OrderForm />
-        <MarketTrades />
-      </div>
-
-      {/* Activity panel */}
-      <div className="flex flex-col flex-1 bg-zinc-900 min-h-0 overflow-hidden">
-        {/* Tabs */}
-        <div className="flex items-center gap-0 px-1 border-b border-zinc-800 flex-shrink-0">
-          {([
-            ["open",    "Open Orders", openOrders.length],
-            ["history", "History",     null],
-            ["fills",   "Fills",       null],
-          ] as [ActivityTab, string, number | null][]).map(([key, label, count]) => (
-            <button
-              key={key}
-              onClick={() => setTab(key)}
-              className={cn(
-                "flex items-center gap-2 px-4 py-2.5 text-xs font-medium border-b-2 transition-colors -mb-px",
-                tab === key
-                  ? "text-zinc-100 border-indigo-500"
-                  : "text-zinc-500 border-transparent hover:text-zinc-300"
-              )}
-            >
-              {label}
-              {count !== null && (
-                <span className="px-1.5 py-0.5 rounded-full bg-indigo-500/15 text-indigo-400 text-[10px] font-semibold">
-                  {count}
-                </span>
-              )}
-            </button>
-          ))}
-        </div>
-
-        {/* Content */}
-        {tab === "open" ? (
-          <div className="flex-1 overflow-y-auto no-scrollbar">
-            {/* Table head */}
-            <div className="grid px-4 py-2 text-[10px] font-medium tracking-wider text-zinc-600 border-b border-zinc-800 bg-zinc-950/40"
-              style={{ gridTemplateColumns: "120px 80px 60px 100px 160px 90px 40px" }}>
-              <span>MARKET</span>
-              <span>TYPE</span>
-              <span>SIDE</span>
-              <span>PRICE</span>
-              <span>FILLED</span>
-              <span>STATUS</span>
-              <span />
-            </div>
-
-            {openOrders.map((o, i) => (
+        {/* Tab Content */}
+        <div className="flex-1 overflow-y-auto no-scrollbar p-0">
+          {activeTab === "open" && (
+            <div>
               <div
-                key={i}
-                className="grid items-center px-4 py-2.5 text-xs border-b border-zinc-800/60 hover:bg-zinc-800/30 transition-colors"
-                style={{ gridTemplateColumns: "120px 80px 60px 100px 160px 90px 40px" }}
+                className="grid px-4 py-2 text-[10px] font-medium tracking-wider text-fog border-b border-hairline bg-void/50 sticky top-0"
+                style={{ gridTemplateColumns: "110px 80px 70px 70px 100px 140px 100px 40px" }}
               >
-                <span className="font-semibold">{o.market}</span>
-                <span className="text-zinc-400">{o.type}</span>
-                <span className={o.side === "Buy" ? "text-emerald-400" : "text-rose-400"}>
-                  {o.side}
-                </span>
-                <span className="font-mono">{o.price}</span>
-                <span className="text-zinc-400 font-mono text-[11px]">{o.filled}</span>
-                <span>
-                  <span className={cn(
-                    "px-2 py-0.5 rounded text-[10px] font-semibold",
-                    o.status === "Open"    ? "bg-indigo-500/10 text-indigo-400" : "",
-                    o.status === "Partial" ? "bg-amber-500/10 text-amber-400"   : "",
-                  )}>
-                    {o.status}
-                  </span>
-                </span>
-                <button className="flex items-center justify-center w-6 h-6 rounded text-zinc-600 hover:text-rose-400 hover:bg-rose-500/10 transition-colors">
-                  <X size={12} />
-                </button>
+                <span>MARKET</span>
+                <span>ORDER ID</span>
+                <span>TYPE</span>
+                <span>SIDE</span>
+                <span className="text-right">PRICE</span>
+                <span className="text-right">FILLED / QTY</span>
+                <span>STATUS</span>
+                <span />
               </div>
-            ))}
-          </div>
-        ) : (
-          <div className="flex-1 flex items-center justify-center text-xs text-zinc-600">
-            No {tab === "history" ? "order history" : "fills"} yet.
-          </div>
-        )}
+
+              {activeOpenOrders.length === 0 ? (
+                <div className="py-12 text-center text-xs font-tabular text-fog">
+                  No open orders
+                </div>
+              ) : (
+                activeOpenOrders.map((o) => (
+                  <div
+                    key={o.id}
+                    className="grid items-center px-4 py-2 text-xs font-tabular border-b border-hairline/60 hover:bg-surface-raised transition-colors"
+                    style={{ gridTemplateColumns: "110px 80px 70px 70px 100px 140px 100px 40px" }}
+                  >
+                    <span className="font-semibold text-bone">{o.market}</span>
+                    <span className="text-fog">#{o.id}</span>
+                    <span className="text-fog">{o.type}</span>
+                    <span className={cn("font-semibold", o.side === "BUY" ? "text-bid" : "text-ask")}>
+                      {o.side}
+                    </span>
+                    <span className="text-right text-bone">${o.price.toFixed(2)}</span>
+                    <span className="text-right text-fog">
+                      {o.filledQty.toFixed(2)} / {o.qty.toFixed(2)}
+                    </span>
+                    <span>
+                      <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-signal-muted text-bone border border-signal/20">
+                        {o.status}
+                      </span>
+                    </span>
+                    <button
+                      onClick={() => handleCancelOrder(o.id)}
+                      className="flex items-center justify-center w-5 h-5 rounded text-fog hover:text-ask hover:bg-ask/10 transition-colors focus-visible:ring-1 focus-visible:ring-signal"
+                      title="Cancel order"
+                    >
+                      <X size={12} />
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+
+          {activeTab === "history" && (
+            <div>
+              <div
+                className="grid px-4 py-2 text-[10px] font-medium tracking-wider text-fog border-b border-hairline bg-void/50 sticky top-0"
+                style={{ gridTemplateColumns: "110px 80px 70px 70px 100px 100px 110px 1fr" }}
+              >
+                <span>MARKET</span>
+                <span>ORDER ID</span>
+                <span>TYPE</span>
+                <span>SIDE</span>
+                <span className="text-right">PRICE</span>
+                <span className="text-right">QTY</span>
+                <span>STATUS</span>
+                <span className="text-right">TIME</span>
+              </div>
+
+              {openOrders.length === 0 ? (
+                <div className="py-12 text-center text-xs font-tabular text-fog">
+                  No order history
+                </div>
+              ) : (
+                openOrders.map((o) => (
+                  <div
+                    key={o.id}
+                    className="grid items-center px-4 py-2 text-xs font-tabular border-b border-hairline/60 hover:bg-surface-raised transition-colors"
+                    style={{ gridTemplateColumns: "110px 80px 70px 70px 100px 100px 110px 1fr" }}
+                  >
+                    <span className="font-semibold text-bone">{o.market}</span>
+                    <span className="text-fog">#{o.id}</span>
+                    <span className="text-fog">{o.type}</span>
+                    <span className={cn("font-semibold", o.side === "BUY" ? "text-bid" : "text-ask")}>
+                      {o.side}
+                    </span>
+                    <span className="text-right text-bone">${o.price.toFixed(2)}</span>
+                    <span className="text-right text-fog">{o.qty.toFixed(2)}</span>
+                    <span>
+                      <span
+                        className={cn(
+                          "px-1.5 py-0.5 rounded text-[10px] font-medium border",
+                          o.status === "FILLED"
+                            ? "bg-bid/10 text-bid border-bid/20"
+                            : o.status === "CANCELLED"
+                            ? "bg-fog/10 text-fog border-hairline"
+                            : "bg-signal-muted text-bone border-signal/20"
+                        )}
+                      >
+                        {o.status}
+                      </span>
+                    </span>
+                    <span className="text-right text-fog text-[11px]">
+                      {new Date(o.createdAt).toLocaleTimeString()}
+                    </span>
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+
+          {activeTab === "fills" && (
+            <div>
+              <div
+                className="grid px-4 py-2 text-[10px] font-medium tracking-wider text-fog border-b border-hairline bg-void/50 sticky top-0"
+                style={{ gridTemplateColumns: "110px 80px 70px 100px 100px 80px 80px 1fr" }}
+              >
+                <span>MARKET</span>
+                <span>FILL ID</span>
+                <span>SIDE</span>
+                <span className="text-right">PRICE</span>
+                <span className="text-right">QTY</span>
+                <span>ROLE</span>
+                <span className="text-right">FEE</span>
+                <span className="text-right">TIME</span>
+              </div>
+
+              {fills.length === 0 ? (
+                <div className="py-12 text-center text-xs font-tabular text-fog">
+                  No fills yet
+                </div>
+              ) : (
+                fills.map((f) => (
+                  <div
+                    key={f.id}
+                    className="grid items-center px-4 py-2 text-xs font-tabular border-b border-hairline/60 hover:bg-surface-raised transition-colors"
+                    style={{ gridTemplateColumns: "110px 80px 70px 100px 100px 80px 80px 1fr" }}
+                  >
+                    <span className="font-semibold text-bone">{f.market}</span>
+                    <span className="text-fog">#{f.id}</span>
+                    <span className={cn("font-semibold", f.side === "BUY" ? "text-bid" : "text-ask")}>
+                      {f.side}
+                    </span>
+                    <span className="text-right text-bone">${f.price.toFixed(2)}</span>
+                    <span className="text-right text-fog">{f.qty.toFixed(3)}</span>
+                    <span>
+                      <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-void border border-hairline text-fog">
+                        {f.type}
+                      </span>
+                    </span>
+                    <span className="text-right text-fog">${f.fee.toFixed(2)}</span>
+                    <span className="text-right text-fog text-[11px]">
+                      {new Date(f.createdAt).toLocaleTimeString()}
+                    </span>
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+
+          {activeTab === "balances" && (
+            <div>
+              <div
+                className="grid px-4 py-2 text-[10px] font-medium tracking-wider text-fog border-b border-hairline bg-void/50 sticky top-0"
+                style={{ gridTemplateColumns: "120px 1fr 1fr 1fr" }}
+              >
+                <span>ASSET</span>
+                <span className="text-right">AVAILABLE</span>
+                <span className="text-right">LOCKED</span>
+                <span className="text-right">TOTAL</span>
+              </div>
+
+              {Object.entries(balances).map(([asset, bal]) => (
+                <div
+                  key={asset}
+                  className="grid items-center px-4 py-2.5 text-xs font-tabular border-b border-hairline/60 hover:bg-surface-raised transition-colors"
+                  style={{ gridTemplateColumns: "120px 1fr 1fr 1fr" }}
+                >
+                  <span className="font-bold text-bone">{asset}</span>
+                  <span className="text-right text-bone">{bal.available.toFixed(3)}</span>
+                  <span className="text-right text-fog">{bal.locked.toFixed(3)}</span>
+                  <span className="text-right font-semibold text-bone">
+                    {(bal.available + bal.locked).toFixed(3)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

@@ -7,7 +7,7 @@ import { HistoryPage }  from "./pages/HistoryPage";
 import { AuthPage }     from "./pages/AuthPage";
 
 function AppRoutes() {
-  const navigate = useNavigate(); // ✅ now inside Router context
+  const navigate = useNavigate();
   return (
     <Routes>
       <Route path="/auth" element={<AuthPage onBack={() => navigate("/trade")} />} />

@@ -1,175 +1,306 @@
-import { useMemo, useState } from "react";
-import { Info }              from "lucide-react";
-import { cn }                from "../lib/utils";
+import { useState, useEffect } from "react";
+import { cn } from "../lib/utils";
+import type { OrderSide, OrderType, BalancesMap } from "../types";
+import { api } from "../lib/api";
+import { Zap } from "lucide-react";
 
-type Side = "buy" | "sell";
-type OType = "Limit" | "Market" | "Stop";
+interface OrderFormProps {
+  market: string;
+  currentPrice: number;
+  initialPrice?: number;
+  initialQty?: number;
+  onOrderPlaced?: () => void;
+}
 
-export function OrderForm() {
-  const [side,   setSide]   = useState<Side>("buy");
-  const [amount, setAmount] = useState("");
-  const [price,  setPrice]  = useState("148.64");
-  const [type,   setType]   = useState<OType>("Limit");
+export function OrderForm({
+  market,
+  currentPrice,
+  initialPrice,
+  initialQty,
+  onOrderPlaced,
+}: OrderFormProps) {
+  const [side, setSide] = useState<OrderSide>("BUY");
+  const [type, setType] = useState<OrderType>("LIMIT");
+  const [price, setPrice] = useState<string>(currentPrice.toString());
+  const [qty, setQty] = useState<string>("");
+  const [balances, setBalances] = useState<BalancesMap>({});
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [pulseActive, setPulseActive] = useState(false);
+  const [executionMs, setExecutionMs] = useState<number | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const total = useMemo(
-    () => ((Number(price) * Number(amount)) || 0).toFixed(2),
-    [price, amount]
-  );
-  const fee = (Number(total) * 0.002).toFixed(4);
+  const [baseAsset, quoteAsset] = market.split("/");
+
+  useEffect(() => {
+    if (initialPrice) setPrice(initialPrice.toString());
+  }, [initialPrice]);
+
+  useEffect(() => {
+    if (initialQty) setQty(initialQty.toString());
+  }, [initialQty]);
+
+  useEffect(() => {
+    if (!price || price === "0") {
+      setPrice(currentPrice.toString());
+    }
+  }, [currentPrice]);
+
+  useEffect(() => {
+    let isMounted = true;
+    api.getBalances().then((b) => {
+      if (isMounted) setBalances(b);
+    });
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  const availableBase = balances[baseAsset]?.available ?? 0;
+  const availableQuote = balances[quoteAsset]?.available ?? 0;
+  const available = side === "BUY" ? availableQuote : availableBase;
+  const availableUnit = side === "BUY" ? quoteAsset : baseAsset;
+
+  const numericPrice = type === "MARKET" ? currentPrice : parseFloat(price) || 0;
+  const numericQty = parseFloat(qty) || 0;
+  const estTotal = (numericPrice * numericQty).toFixed(2);
+
+  const handlePercentage = (pct: number) => {
+    if (side === "BUY") {
+      if (numericPrice > 0) {
+        const maxSpend = availableQuote * (pct / 100);
+        const calculatedQty = maxSpend / numericPrice;
+        setQty(calculatedQty.toFixed(3));
+      }
+    } else {
+      const calculatedQty = availableBase * (pct / 100);
+      setQty(calculatedQty.toFixed(3));
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMessage(null);
+
+    if (numericQty <= 0) {
+      setErrorMessage("Please enter an amount");
+      return;
+    }
+
+    if (type === "LIMIT" && numericPrice <= 0) {
+      setErrorMessage("Please enter a valid limit price");
+      return;
+    }
+
+    const required = side === "BUY" ? numericQty * numericPrice : numericQty;
+    if (required > available) {
+      setErrorMessage(`Insufficient ${availableUnit} available balance`);
+      return;
+    }
+
+    setIsSubmitting(true);
+    setPulseActive(true);
+
+    try {
+      const res = await api.placeOrder({
+        market,
+        price: type === "LIMIT" ? numericPrice : undefined,
+        qty: numericQty,
+        type,
+        side,
+      });
+
+      // Show real measured execution latency
+      setExecutionMs(res.latencyMs);
+
+      // Refresh balances
+      const updatedBalances = await api.getBalances();
+      setBalances(updatedBalances);
+
+      onOrderPlaced?.();
+
+      // Clear latency notification after 2.8s
+      setTimeout(() => {
+        setExecutionMs(null);
+      }, 2800);
+    } catch {
+      setErrorMessage("Order rejected by matching engine");
+    } finally {
+      setIsSubmitting(false);
+      setTimeout(() => setPulseActive(false), 600);
+    }
+  };
 
   return (
-    <section className="flex flex-col bg-zinc-900 border-r border-zinc-800 overflow-y-auto no-scrollbar">
-      {/* Buy / Sell tabs */}
-      <div className="grid grid-cols-2 border-b border-zinc-800 flex-shrink-0">
-        {(["buy", "sell"] as Side[]).map(s => (
-          <button
-            key={s}
-            onClick={() => setSide(s)}
-            className={cn(
-              "py-2.5 text-xs font-semibold transition-all border-b-2",
-              side === s && s === "buy"  ? "text-emerald-400 border-emerald-400 bg-emerald-400/5"  : "",
-              side === s && s === "sell" ? "text-rose-400 border-rose-400 bg-rose-400/5"           : "",
-              side !== s                 ? "text-zinc-500 border-transparent hover:text-zinc-300"   : ""
-            )}
-          >
-            {s === "buy" ? "Buy SOL" : "Sell SOL"}
-          </button>
-        ))}
+    <div className="relative flex flex-col h-full bg-surface border-r border-hairline select-none overflow-hidden">
+      {/* Execution Pulse Edge Animation */}
+      {pulseActive && (
+        <div className="absolute inset-x-0 top-0 h-[2px] overflow-hidden pointer-events-none z-30">
+          <div className="animate-pulse-sweep" />
+        </div>
+      )}
+
+      {/* Header / Two-State Buy & Sell Toggle */}
+      <div className="grid grid-cols-2 p-1 border-b border-hairline bg-void gap-1 flex-shrink-0">
+        <button
+          type="button"
+          onClick={() => {
+            setSide("BUY");
+            setErrorMessage(null);
+          }}
+          className={cn(
+            "py-2 text-xs font-bold tracking-wider rounded transition-colors focus-visible:ring-1 focus-visible:ring-signal",
+            side === "BUY"
+              ? "bg-bid text-void font-bold shadow-sm"
+              : "text-fog hover:text-bone hover:bg-surface"
+          )}
+        >
+          BUY {baseAsset}
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setSide("SELL");
+            setErrorMessage(null);
+          }}
+          className={cn(
+            "py-2 text-xs font-bold tracking-wider rounded transition-colors focus-visible:ring-1 focus-visible:ring-signal",
+            side === "SELL"
+              ? "bg-ask text-void font-bold shadow-sm"
+              : "text-fog hover:text-bone hover:bg-surface"
+          )}
+        >
+          SELL {baseAsset}
+        </button>
       </div>
 
-      {/* Order type */}
-      <div className="flex gap-1 p-2 border-b border-zinc-800 flex-shrink-0">
-        {(["Limit", "Market", "Stop"] as OType[]).map(t => (
+      <form onSubmit={handleSubmit} className="flex-1 p-3 flex flex-col gap-3 overflow-y-auto no-scrollbar">
+        {/* Order Type Toggle (Limit / Market) */}
+        <div className="grid grid-cols-2 p-0.5 bg-void border border-hairline rounded">
           <button
-            key={t}
-            onClick={() => setType(t)}
+            type="button"
+            onClick={() => setType("LIMIT")}
             className={cn(
-              "flex-1 py-1 text-[11px] rounded transition-colors font-medium",
-              type === t
-                ? "bg-zinc-700 text-zinc-100"
-                : "text-zinc-500 hover:text-zinc-300"
+              "py-1 text-[11px] font-medium rounded transition-colors focus-visible:ring-1 focus-visible:ring-signal",
+              type === "LIMIT" ? "bg-surface-raised text-bone" : "text-fog hover:text-bone"
             )}
           >
-            {t}
+            Limit
           </button>
-        ))}
-      </div>
+          <button
+            type="button"
+            onClick={() => setType("MARKET")}
+            className={cn(
+              "py-1 text-[11px] font-medium rounded transition-colors focus-visible:ring-1 focus-visible:ring-signal",
+              type === "MARKET" ? "bg-surface-raised text-bone" : "text-fog hover:text-bone"
+            )}
+          >
+            Market
+          </button>
+        </div>
 
-      <div className="flex flex-col gap-3 p-3">
-        {/* Available */}
-        <div className="flex items-center justify-between text-[11px]">
-          <span className="text-zinc-500">Available</span>
-          <span className="font-mono font-medium">
-            {side === "buy" ? "4,201.32 USD" : "12.840 SOL"}
+        {/* Available Balance Inline */}
+        <div className="flex items-center justify-between text-[11px] font-tabular text-fog px-0.5">
+          <span>Available</span>
+          <span className="text-bone">
+            {available.toFixed(side === "BUY" ? 2 : 3)} {availableUnit}
           </span>
         </div>
 
-        {/* Price */}
-        {type !== "Market" ? (
-          <InputField
-            label="Price"
-            unit="USD"
-            value={price}
-            onChange={setPrice}
-            type="number"
-          />
+        {/* Price Input (if Limit) */}
+        {type === "LIMIT" ? (
+          <div className="flex flex-col gap-1">
+            <span className="text-[10px] font-medium tracking-wider text-fog">PRICE</span>
+            <div className="flex items-center justify-between bg-void border border-hairline rounded px-2.5 py-1.5 focus-within:border-signal transition-colors">
+              <input
+                type="number"
+                step="any"
+                value={price}
+                onChange={(e) => setPrice(e.target.value)}
+                className="bg-transparent text-xs font-tabular text-bone w-full outline-none placeholder:text-fog/50"
+                placeholder="0.00"
+              />
+              <span className="text-[11px] font-tabular text-fog ml-2">{quoteAsset}</span>
+            </div>
+          </div>
         ) : (
-          <div>
-            <label className="text-[10px] font-medium tracking-wider text-zinc-500 uppercase mb-1.5 block">
-              Price
-            </label>
-            <div className="flex items-center bg-zinc-800/60 border border-zinc-700/50 rounded-md px-3 py-2 opacity-50">
-              <span className="flex-1 text-[12px] font-mono text-zinc-400">Market price</span>
+          <div className="flex flex-col gap-1">
+            <span className="text-[10px] font-medium tracking-wider text-fog">PRICE</span>
+            <div className="flex items-center justify-between bg-void border border-hairline rounded px-2.5 py-1.5 opacity-80">
+              <span className="text-xs font-tabular text-fog">Market execution</span>
+              <span className="text-[11px] font-tabular text-fog">{quoteAsset}</span>
             </div>
           </div>
         )}
 
-        {/* Amount */}
-        <InputField
-          label="Amount"
-          unit="SOL"
-          value={amount}
-          onChange={setAmount}
-          placeholder="0.000"
-          type="number"
-        />
+        {/* Amount Input */}
+        <div className="flex flex-col gap-1">
+          <span className="text-[10px] font-medium tracking-wider text-fog">AMOUNT</span>
+          <div className="flex items-center justify-between bg-void border border-hairline rounded px-2.5 py-1.5 focus-within:border-signal transition-colors">
+            <input
+              type="number"
+              step="any"
+              value={qty}
+              onChange={(e) => setQty(e.target.value)}
+              className="bg-transparent text-xs font-tabular text-bone w-full outline-none placeholder:text-fog/50"
+              placeholder="0.000"
+            />
+            <span className="text-[11px] font-tabular text-fog ml-2">{baseAsset}</span>
+          </div>
+        </div>
 
-        {/* Percentage shortcuts */}
+        {/* Percentage Preset Buttons */}
         <div className="grid grid-cols-4 gap-1">
-          {[25, 50, 75, 100].map(n => (
+          {[25, 50, 75, 100].map((pct) => (
             <button
-              key={n}
-              onClick={() => setAmount((28.27 * n / 100).toFixed(3))}
-              className="py-1 text-[10px] font-medium rounded bg-zinc-800 text-zinc-400 hover:bg-zinc-700 hover:text-zinc-200 border border-zinc-700/50 transition-colors"
+              key={pct}
+              type="button"
+              onClick={() => handlePercentage(pct)}
+              className="py-1 bg-void hover:bg-surface-raised border border-hairline text-[10px] font-tabular text-fog hover:text-bone rounded transition-colors focus-visible:ring-1 focus-visible:ring-signal"
             >
-              {n === 100 ? "MAX" : `${n}%`}
+              {pct === 100 ? "MAX" : `${pct}%`}
             </button>
           ))}
         </div>
 
-        {/* Total */}
-        <InputField
-          label="Total"
-          unit="USD"
-          value={total}
-          readOnly
-        />
-
-        {/* Fee */}
-        <div className="flex items-center justify-between text-[10px] text-zinc-500 px-0.5">
-          <span className="flex items-center gap-1">
-            <Info size={10} />
-            Est. fee (0.20%)
+        {/* Estimated Total */}
+        <div className="flex items-center justify-between py-2 border-t border-hairline text-[11px] font-tabular text-fog">
+          <span>Est. Total</span>
+          <span className="text-bone font-medium">
+            {estTotal} {quoteAsset}
           </span>
-          <span className="font-mono">{fee} USD</span>
         </div>
 
-        {/* Place order */}
-        <button
-          className={cn(
-            "w-full py-2.5 rounded-md text-sm font-bold text-white transition-all active:scale-[0.98]",
-            side === "buy"
-              ? "bg-emerald-500 hover:bg-emerald-600"
-              : "bg-rose-500 hover:bg-rose-600"
-          )}
-        >
-          {side === "buy" ? "Buy SOL" : "Sell SOL"}
-        </button>
-      </div>
-    </section>
-  );
-}
+        {/* Error message */}
+        {errorMessage && (
+          <div className="text-[11px] text-ask font-tabular bg-ask/10 border border-ask/20 p-2 rounded">
+            {errorMessage}
+          </div>
+        )}
 
-function InputField({
-  label, unit, value, onChange, placeholder, type = "text", readOnly,
-}: {
-  label:        string;
-  unit:         string;
-  value:        string;
-  onChange?:    (v: string) => void;
-  placeholder?: string;
-  type?:        string;
-  readOnly?:    boolean;
-}) {
-  return (
-    <div>
-      <label className="text-[10px] font-medium tracking-wider text-zinc-500 uppercase mb-1.5 block">
-        {label}
-      </label>
-      <div className="flex items-center bg-zinc-800/60 border border-zinc-700/50 rounded-md px-3 py-2 focus-within:border-indigo-500/50 transition-colors">
-        <input
-          type={type}
-          value={value}
-          onChange={e => onChange?.(e.target.value)}
-          placeholder={placeholder ?? "0.00"}
-          readOnly={readOnly}
-          className={cn(
-            "flex-1 bg-transparent text-[12px] font-mono text-zinc-100 placeholder-zinc-600",
-            readOnly ? "cursor-default" : ""
+        {/* Submit Button & Execution Pulse Latency Indicator */}
+        <div className="mt-auto pt-2 flex flex-col gap-2">
+          {executionMs !== null && (
+            <div className="flex items-center justify-center gap-1.5 text-[11px] font-tabular text-signal bg-signal-muted border border-signal/30 py-1.5 rounded animate-fadeIn">
+              <Zap size={13} className="text-signal animate-pulse" />
+              <span>ROUND-TRIP: {executionMs}ms</span>
+            </div>
           )}
-        />
-        <span className="text-[10px] font-bold text-zinc-500 ml-2 tracking-wider">{unit}</span>
-      </div>
+
+          <button
+            type="submit"
+            disabled={isSubmitting}
+            className={cn(
+              "w-full py-2.5 rounded text-xs font-bold tracking-wider uppercase transition-all duration-150 relative overflow-hidden focus-visible:ring-1 focus-visible:ring-signal",
+              side === "BUY"
+                ? "bg-bid hover:brightness-110 text-void"
+                : "bg-ask hover:brightness-110 text-void",
+              isSubmitting && "opacity-60 cursor-not-allowed"
+            )}
+          >
+            {isSubmitting ? "PROCESSING..." : `${side} ${baseAsset}`}
+          </button>
+        </div>
+      </form>
     </div>
   );
 }
