@@ -23,7 +23,9 @@ app.use(express.json());
 app.use(cookieParser());
 app.use(globalLimiter);
 
-app.use("/api/auth", authLimiter, authRoutes);
+// only credential attempts are strictly limited — /me runs on every page load
+app.use(["/api/auth/login", "/api/auth/register"], authLimiter);
+app.use("/api/auth", authRoutes);
 app.use("/api/orders", orderLimiter, orderRoutes);
 // app.use("/api/deposits", depositLimiter, depositRoutes);
 app.use("/api/markets", marketRoutes);
