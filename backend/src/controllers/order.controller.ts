@@ -1,15 +1,13 @@
 import { Request, Response } from "express";
 import { prisma } from "../lib/db.js";
 import { store } from "../lib/store.js";
-import { cancelOrder as cancelInBook, OrderRejected, placeOrder as matchOrder } from "../lib/engine.js";
+import { OrderRejected } from "../lib/engine.js";
+import { submitCancel, submitOrder } from "../lib/orders.js";
 import { isAmount } from "../lib/money.js";
-import type { CreateOrderBody, DbJob } from "../types/index.js";
-import { wsManager } from "../lib/websocket.js";
-import { dbQueue } from "../lib/queue.js";
+import type { CreateOrderBody } from "../types/index.js";
 import { canAddTestFunds } from "../lib/testFunds.js";
 import { historyLimit } from "../lib/historyLimit.js";
-
-const save = (job: DbJob) => dbQueue.add(job.type, job);
+import { summarizeTrades, type Trade } from "../lib/profit.js";
 
 // POST /api/orders
 export const placeOrder = async (req: Request, res: Response) => {
@@ -33,16 +31,9 @@ export const placeOrder = async (req: Request, res: Response) => {
       return res.status(404).json({ message: "Market not found" });
     }
 
-    const ts = Date.now();
-    const result = matchOrder({ orderId: store.generateOrderId(), userId, market, price, qty, type, side });
-    // Queued in the same tick as the match, so writes keep the matching order.
-    const saved = save({ type: "PLACE_ORDER", data: { ...result, ts } });
-
-    for (const trade of result.trades) wsManager.broadcastTrade(market, { ...trade, side, ts });
-    wsManager.broadcastOrderbook(market, store.publicOrderbook(market));
+    const { order, trades, saved } = submitOrder({ userId, market, price, qty, type, side });
     await saved;
 
-    const { order } = result;
     res.status(201).json({
       message:      "Order placed",
       orderId:      order.id,
@@ -50,7 +41,7 @@ export const placeOrder = async (req: Request, res: Response) => {
       price:        order.price,
       filledQty:    order.filledQty,
       remainingQty: Number((order.qty - order.filledQty).toFixed(8)),
-      fills:        result.trades.length,
+      fills:        trades.length,
     });
   } catch (error: any) {
     if (error instanceof OrderRejected) return res.status(400).json({ message: error.message });
@@ -64,15 +55,11 @@ export const cancelOrder = async (req: Request, res: Response) => {
   const orderId = Number(req.params.id);
 
   try {
-    // The book in memory is always current; the database can be a moment behind.
-    const cancelled = cancelInBook(orderId, req.user!.id);
+    const cancelled = submitCancel(orderId, req.user!.id);
     if (!cancelled) {
       return res.status(404).json({ message: "This order is no longer open" });
     }
-
-    const saved = save({ type: "CANCEL_ORDER", data: { orderId, balance: cancelled.balance } });
-    wsManager.broadcastOrderbook(cancelled.market, store.publicOrderbook(cancelled.market));
-    await saved;
+    await cancelled.saved;
 
     res.status(200).json({ message: "Order cancelled" });
   } catch (error: any) {
@@ -112,18 +99,22 @@ export const getFills = async (req: Request, res: Response) => {
   }
 };
 
-// GET /api/orders/positions — per market, the net dollars and coins from all of the user's trades, after fees
+// GET /api/orders/positions — per market, what all of the user's trades add up to
 export const getPositions = async (req: Request, res: Response) => {
   try {
-    const rows = await prisma.$queryRaw<{ market: string; usd: unknown; qty: unknown }[]>`
-      SELECT asset AS market,
-             SUM(CASE WHEN side = 'SELL' THEN price * qty ELSE -price * qty END
-                 - CASE WHEN "feeAsset" = 'USD' THEN fee ELSE 0 END) AS usd,
-             SUM(CASE WHEN side = 'BUY' THEN qty ELSE -qty END
-                 - CASE WHEN "feeAsset" = 'USD' THEN 0 ELSE fee END) AS qty
-      FROM "Fill" WHERE "userId" = ${req.user!.id} GROUP BY asset`;
+    const fills = await prisma.fill.findMany({
+      where: { userId: req.user!.id },
+      orderBy: { id: "asc" },
+      select: { asset: true, side: true, price: true, qty: true, fee: true, feeAsset: true },
+    });
+    const byMarket: Record<string, Trade[]> = {};
+    for (const f of fills) {
+      (byMarket[f.asset] ??= []).push({
+        side: f.side, feeAsset: f.feeAsset, price: Number(f.price), qty: Number(f.qty), fee: Number(f.fee),
+      });
+    }
     res.status(200).json(
-      Object.fromEntries(rows.map((r) => [r.market, { usd: Number(r.usd), qty: Number(r.qty) }])),
+      Object.fromEntries(Object.entries(byMarket).map(([market, trades]) => [market, summarizeTrades(trades)])),
     );
   } catch (error: any) {
     console.log("Error in getPositions controller", error.message);

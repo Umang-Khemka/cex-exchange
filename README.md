@@ -14,6 +14,9 @@ A production-oriented Centralized Cryptocurrency Exchange (CEX) built from scrat
 - Maker/taker distinction
 - OHLCV candle generation on every fill (1m, 5m, 15m, 1h, 4h, 1d)
 - Real-time ticker (24h stats)
+- Average buy price, open profit and booked profit for each coin
+- Optional market simulation: bots fill the order book and trade through the real engine
+- Test deposits through Razorpay
 
 ### Performance
 - RAM-first architecture — orderbook and balances live in memory
@@ -39,7 +42,7 @@ A production-oriented Centralized Cryptocurrency Exchange (CEX) built from scrat
 - Ownership verification on cancel
 
 ### Data
-- PostgreSQL via Supabase
+- PostgreSQL, local or hosted (such as Supabase)
 - Prisma ORM with type-safe queries
 - Full order, fill, balance, and candle history
 - Bootstrap on restart — rebuilds RAM state from DB
@@ -50,10 +53,11 @@ A production-oriented Centralized Cryptocurrency Exchange (CEX) built from scrat
 ## 🏗️ Architecture
 
 ```
-cex-trade/
-├── backend/        # Trading engine, APIs, matching engine
-├── frontend/        # React + Vite client
-└── README.md
+cex-exchange/
+├── backend/        # Trading engine, APIs, market simulation
+├── frontend/       # React + Vite client
+├── README.md
+└── SETUP.md        # How to run it locally
 ```
 
 ### How an order flows through the system
@@ -101,7 +105,7 @@ orderbook = {
 ### Backend
 - **Node.js + Express** — HTTP server
 - **TypeScript** — fully typed codebase
-- **PostgreSQL (Supabase)** — persistent storage
+- **PostgreSQL** — persistent storage
 - **Prisma ORM** — type-safe DB access
 - **Redis (Docker)** — BullMQ job queue + AOF persistence
 - **BullMQ** — async background job processing
@@ -113,10 +117,11 @@ orderbook = {
 - **React + Vite** — UI framework
 - **TypeScript** — type safety
 - **Tailwind CSS** — styling
+- **Zustand** — state management
+- **Lightweight Charts** — candle charts
 
 ### Infrastructure
-- **Docker** — Redis container with AOF enabled
-- **Supabase** — hosted PostgreSQL
+- **Docker** — PostgreSQL, and Redis with AOF enabled
 
 ---
 
@@ -128,21 +133,22 @@ backend/
     ├── controllers/           # Route handlers
     │   ├── auth.controller.ts
     │   ├── order.controller.ts
-    │   └── market.controller.ts
+    │   ├── market.controller.ts
+    │   └── payment.controller.ts
     ├── routes/                # Express routers
-    │   ├── auth.routes.ts
-    │   ├── order.routes.ts
-    │   └── market.routes.ts
     ├── lib/                   # Core logic
-    │   ├── db.ts              # Prisma singleton
     │   ├── store.ts           # In-memory orderbook + balances
     │   ├── engine.ts          # Matching engine
-    │   ├── queue.ts           # BullMQ queue
-    │   ├── redis.ts           # Redis connection
+    │   ├── orders.ts          # Places and cancels orders, for people and bots
+    │   ├── profit.ts          # Average buy price and booked profit
+    │   ├── ticker.ts          # 24h stats
     │   ├── candle.ts          # OHLCV candle builder
     │   ├── money.ts           # Exact 8-decimal arithmetic
-    │   ├── session.ts         # Session cookie for WebSockets
+    │   ├── payments.ts        # Deposits
+    │   ├── fxRate.ts          # USD/INR rate
+    │   ├── queue.ts           # BullMQ queue
     │   └── websocket.ts       # WebSocket manager
+    ├── simulation/            # Practice traders and made-up price history
     ├── workers/
     │   └── dbWorker.ts        # Background DB write processor
     ├── middlewares/
@@ -154,57 +160,41 @@ backend/
 
 frontend/
 └── src/
+    ├── api/                   # HTTP client
     ├── components/            # Reusable UI components
     ├── pages/                 # Route pages
-    ├── hooks/                 # Custom React hooks
-    ├── services/              # API + WebSocket clients
     ├── store/                 # State management
-    ├── layouts/               # Page layouts
-    └── lib/                   # Utilities
+    ├── types/                 # Shared TypeScript types
+    └── lib/                   # WebSocket client and utilities
 ```
 
 ---
 
 ## ⚙️ Getting Started
 
-### Prerequisites
-- Node.js 18+
-- Docker Desktop
-- Supabase account
+**First time? Follow [SETUP.md](SETUP.md).** You need Node.js 22.12+ and Docker.
 
-### 1. Clone
+Once it's set up, start it like this:
 
 ```bash
-git clone https://github.com/Umang-Khemka/cex-exchange.git
-cd cex-trade
-```
+docker start cex-postgres cex-redis
 
-### 2. Start Redis
-
-```bash
-docker run -d --name cex-redis -p 6379:6379 -v cex-redis-data:/data redis:alpine redis-server --appendonly yes
-```
-
-### 3. Backend setup
-
-```bash
+# terminal 1
 cd backend
-npm install
-cp .env.example .env
-# fill in your Supabase URLs and JWT secret
-npx prisma migrate dev
-npx prisma generate
-npx tsx prisma/seed.ts
-npm run dev
-```
+npm run dev:sim    # with simulated trading, or `npm run dev` without
 
-### 4. Frontend setup
-
-```bash
+# terminal 2
 cd frontend
-npm install
 npm run dev
 ```
+
+Then open http://localhost:5173.
+
+### Market simulation
+
+With `npm run dev:sim` (or `SIMULATE_MARKET=on`), two practice accounts trade through the real engine, so you can trade with them. Markets with little history get made-up past candles. Prices are invented and the chart says so.
+
+Made-up candles stay in the database, so use a separate database if you want to keep real history clean.
 
 ---
 
@@ -228,7 +218,8 @@ npm run dev
 | GET    | `/api/orders`             | Order history       |
 | GET    | `/api/orders/fills`       | Fill history        |
 | GET    | `/api/orders/balance`     | Current balance     |
-| POST   | `/api/orders/deposit`     | Deposit funds        |
+| GET    | `/api/orders/positions`   | Coins bought, their cost and booked profit, per market |
+| POST   | `/api/orders/deposit`     | Add free test funds (one account only) |
 
 ### Payments (Razorpay)
 
@@ -241,7 +232,9 @@ npm run dev
 | GET    | `/api/payments/history`          | Deposit history                      |
 | POST   | `/api/payments/webhook`          | Called by Razorpay                   |
 
-Needs `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` in `backend/.env`. Live keys are refused unless `NODE_ENV=production`. Only one account can add free test funds: the seeded `umang@example.com`, or whichever email `TEST_FUNDS_EMAIL` names. In production it is off unless that is set.
+Needs `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` in `backend/.env`. Live keys are refused unless `NODE_ENV=production`.
+
+Only one account can add free test funds: the seeded `umang@example.com`, or whichever email `TEST_FUNDS_EMAIL` names. In production it is off unless that is set.
 
 The webhook also needs `WEBHOOK_SECRET`. The USD/INR rate is a daily reference rate from Frankfurter, with [ExchangeRate-API](https://www.exchangerate-api.com) as a backup.
 
@@ -274,6 +267,7 @@ The user is read from the session cookie when the connection opens.
 ```json
 { "type": "orderbook", "market": "sol", "data": { "bids": [], "asks": [], "lastTradedPrice": 100 } }
 { "type": "trade", "market": "sol", "data": { "price": 100, "qty": 1, "side": "buy", "ts": 0 } }
+{ "type": "ticker", "market": "sol", "data": { "lastPrice": 100, "change24h": 1.5, "high24h": 102, "low24h": 98, "volume24h": 5000 } }
 { "type": "account" }
 ```
 
@@ -293,8 +287,9 @@ The user is read from the session cookie when the connection opens.
 - [x] Rate limiting
 - [x] Fee system (maker/taker)
 - [ ] Email notifications (welcome, fill, reset)
-- [ ] Payment gateway integration
-- [ ] Trading UI (React frontend)
+- [x] Payment gateway integration (test mode)
+- [x] Trading UI (React frontend)
+- [x] Market simulation
 
 ### Planned
 - [ ] Stop loss / take profit orders

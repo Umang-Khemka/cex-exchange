@@ -65,10 +65,20 @@ export class InMemoryStore {
   /** The book as shown to the public, without order or user ids. */
   publicOrderbook(market: string) {
     const ob = this.getOrderbook(market);
-    const strip = ({ price, qty }: OrderbookLevel) => ({ price, qty });
+    // Orders at the same price are shown as one level.
+    const levels = (orders: OrderbookLevel[]) => {
+      const out: { price: number; qty: number }[] = [];
+      for (const { price, qty } of orders) {
+        const last = out[out.length - 1];
+        if (last?.price === price) last.qty = add(last.qty, qty);
+        else if (out.length === 20) break;
+        else out.push({ price, qty });
+      }
+      return out;
+    };
     return {
-      bids:            ob.bids.slice(0, 20).map(strip),
-      asks:            ob.asks.slice(0, 20).map(strip),
+      bids:            levels(ob.bids),
+      asks:            levels(ob.asks),
       lastTradedPrice: ob.lastTradedPrice,
     };
   }

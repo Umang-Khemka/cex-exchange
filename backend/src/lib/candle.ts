@@ -1,6 +1,6 @@
 import type { CandleInterval, Prisma } from "../generated/prisma/client.js";
 
-const INTERVALS: Record<CandleInterval, number> = {
+export const INTERVALS: Record<CandleInterval, number> = {
   ONE_MINUTE:      60_000,
   FIVE_MINUTES:    5  * 60_000,
   FIFTEEN_MINUTES: 15 * 60_000,

@@ -184,7 +184,12 @@ export function Chart({ market }: { market: Market }) {
         <div ref={container} className="absolute inset-0" />
         <div className="pointer-events-none absolute top-1 left-4 z-10 flex flex-col items-start gap-1.5 pr-20">
           {bar && <Readout bar={bar} />}
-          {data?.sample && (
+          {market.simulated && (
+            <p className="rounded-sm bg-raised px-2.5 py-1 text-ink" title="Practice traders set these prices. You can trade with them.">
+              Simulated market. Prices aren't real.
+            </p>
+          )}
+          {data?.sample && !market.simulated && (
             <p className="rounded-sm bg-raised px-2.5 py-1 text-ink">
               Sample data. {market.baseAsset} has no trades yet.
             </p>

@@ -1,12 +1,13 @@
-import { useEffect } from "react";
+import { useEffect, type CSSProperties } from "react";
 import { Navigate, useParams } from "react-router-dom";
 import { AccountPanel } from "../components/AccountPanel";
 import { Chart } from "../components/Chart";
+import { MarketList } from "../components/MarketList";
 import { OrderBook } from "../components/OrderBook";
 import { OrderTicket } from "../components/OrderTicket";
+import { PositionCard } from "../components/PositionCard";
 import { ResizeHandle } from "../components/ResizeHandle";
 import { Shell } from "../components/Shell";
-import { Watchlist } from "../components/Watchlist";
 import { formatPrice } from "../lib/format";
 import { useAuthLink } from "../lib/useAuthLink";
 import { useAuthStore } from "../store/authStore";
@@ -60,7 +61,6 @@ export function Workspace() {
 
   return (
     <Shell market={market}>
-
       <main className="flex min-h-0 min-w-0 flex-1 max-lg:flex-col">
         <div className={`flex min-h-0 min-w-0 flex-1 flex-col ${on("chart")}`}>
           <div className={`min-h-0 flex-1 ${on("chart")}`}><Chart market={market} /></div>
@@ -100,14 +100,22 @@ export function Workspace() {
             onChange={(sideWidth) => set({ sideWidth })}
           />
         )}
+        {/* Book above the order form. On wide screens the book gets a full-height column of its own. */}
         <aside
           aria-label="Trading"
-          className={`flex min-h-0 shrink-0 flex-col gap-1.5 overflow-y-auto max-lg:w-auto! max-lg:flex-1 ${on("trade", "book")} ${ui.sideOpen ? "" : "lg:hidden"}`}
-          style={{ width: ui.sideWidth }}
+          className={`flex min-h-0 shrink-0 flex-col gap-1.5 max-lg:flex-1 max-2xl:overflow-y-auto lg:w-(--side) 2xl:w-auto 2xl:flex-row ${on("trade", "book")} ${ui.sideOpen ? "" : "lg:hidden"}`}
+          style={{ "--side": `${ui.sideWidth}px` } as CSSProperties}
         >
-          <div className={`shrink-0 ${on("book")}`}><Watchlist current={market.symbol} /></div>
-          <div className={`min-h-[180px] flex-1 ${on("book")}`}><OrderBook key={market.symbol} market={market} /></div>
-          <div className={`shrink-0 ${on("trade")}`}><OrderTicket key={market.symbol} market={market} /></div>
+          <div className={`min-h-[260px] flex-1 2xl:w-[320px] 2xl:flex-none ${on("book")}`}>
+            <OrderBook key={market.symbol} market={market} />
+          </div>
+          <div className={`flex min-h-0 shrink-0 flex-col gap-1.5 2xl:w-(--side) 2xl:overflow-y-auto ${on("trade")}`}>
+            <OrderTicket key={market.symbol} market={market} />
+            <div className="flex flex-1 flex-col gap-1.5 max-2xl:hidden">
+              <PositionCard market={market} />
+              <MarketList current={market.symbol} />
+            </div>
+          </div>
         </aside>
       </main>
     </Shell>

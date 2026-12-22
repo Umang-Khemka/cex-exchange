@@ -12,6 +12,7 @@ import orderRoutes from "./routes/order.routes.js";
 import marketRoutes from "./routes/market.routes.js";
 import paymentRoutes from "./routes/payment.routes.js";
 import { startDbWorker, waitForPendingWrites } from "./workers/dbWorker.js";
+import { startSimulation } from "./simulation/index.js";
 import { globalLimiter, authLimiter } from "./middlewares/rateLimiter.js";
 
 startDbWorker(); // start the DB worker for async writes
@@ -94,6 +95,7 @@ async function bootstrap() {
   server.listen(PORT, () => {
     console.log(`🚀 http://localhost:${PORT}`);
     console.log(`🔌 WebSocket ready on ws://localhost:${PORT}`);
+    startSimulation().catch((error) => console.error("❌ Simulation failed to start:", error.message));
   });
 }
 

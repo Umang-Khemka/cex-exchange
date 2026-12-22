@@ -93,6 +93,18 @@ class WebSocketManager {
     });
   }
 
+  hasClients() {
+    return (this.wss?.clients.size ?? 0) > 0;
+  }
+
+  /** Goes to every page, because the market list shows all markets at once. */
+  broadcastTicker(market: string, data: any) {
+    const msg = JSON.stringify({ type: "ticker", market, data });
+    this.wss?.clients.forEach((ws) => {
+      if (ws.readyState === WebSocket.OPEN) ws.send(msg);
+    });
+  }
+
   /** Tells a user's open tabs that their orders, fills or balances changed. */
   sendAccountUpdate(userId: number) {
     this.userSockets.get(userId)?.forEach((ws) => {

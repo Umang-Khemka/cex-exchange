@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { exchange } from "../api/exchange";
+import { exchange, toTicker } from "../api/exchange";
 import { INTERVALS, type Interval } from "../lib/intervals";
 import { sampleBars } from "../lib/sampleBars";
 import { socket } from "../lib/websocket";
@@ -91,7 +91,9 @@ socket.on("orderbook", ({ market, data }) => {
   if (market === useMarketStore.getState().symbol) useMarketStore.setState({ book: data });
 });
 
-let refresh: ReturnType<typeof setTimeout> | undefined;
+socket.on("ticker", ({ market, data }) => {
+  useMarketStore.setState((s) => ({ tickers: { ...s.tickers, [market]: toTicker(data) } }));
+});
 
 socket.on("trade", ({ market, data }) => {
   const { symbol, interval, trades, chart } = useMarketStore.getState();
@@ -104,9 +106,6 @@ socket.on("trade", ({ market, data }) => {
       bars: addTrade(chart.sample ? [] : chart.bars, data, INTERVALS[interval].ms),
     },
   });
-  // One order can produce many trades, so refresh the summaries once.
-  clearTimeout(refresh);
-  refresh = setTimeout(() => useMarketStore.getState().loadTickers(), 700);
 });
 
 let wasConnected = false;

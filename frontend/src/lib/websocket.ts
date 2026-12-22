@@ -1,8 +1,9 @@
-import type { Orderbook, Trade } from "../types";
+import type { Orderbook, Ticker, Trade } from "../types";
 
 interface Events {
   orderbook: { market: string; data: Orderbook };
   trade: { market: string; data: Trade };
+  ticker: { market: string; data: Ticker };
   status: boolean;
   /** The signed-in user's orders, fills or balances were updated. */
   account: null;
@@ -15,7 +16,7 @@ class MarketSocket {
   private ws: WebSocket | null = null;
   private market: string | null = null;
   private attempts = 0;
-  private listeners: Listeners = { orderbook: new Set(), trade: new Set(), status: new Set(), account: new Set() };
+  private listeners: Listeners = { orderbook: new Set(), trade: new Set(), ticker: new Set(), status: new Set(), account: new Set() };
 
   watch(market: string) {
     if (market === this.market) return;
@@ -62,7 +63,7 @@ class MarketSocket {
     };
     ws.onmessage = (event) => {
       const message = JSON.parse(event.data);
-      if (message.type === "orderbook" || message.type === "trade") {
+      if (message.type === "orderbook" || message.type === "trade" || message.type === "ticker") {
         this.emit(message.type, { market: message.market, data: message.data });
       } else if (message.type === "account") {
         this.emit("account", null);
