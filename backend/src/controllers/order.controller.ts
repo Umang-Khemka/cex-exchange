@@ -6,6 +6,8 @@ import { isAmount } from "../lib/money.js";
 import type { CreateOrderBody, DbJob } from "../types/index.js";
 import { wsManager } from "../lib/websocket.js";
 import { dbQueue } from "../lib/queue.js";
+import { canAddTestFunds } from "../lib/testFunds.js";
+import { historyLimit } from "../lib/historyLimit.js";
 
 const save = (job: DbJob) => dbQueue.add(job.type, job);
 
@@ -79,13 +81,14 @@ export const cancelOrder = async (req: Request, res: Response) => {
   }
 };
 
-// GET /api/orders
+// GET /api/orders?limit=50, or ?status=open for every open order
 export const getOrders = async (req: Request, res: Response) => {
   try {
+    const openOnly = req.query.status === "open";
     const orders = await prisma.order.findMany({
-      where: { userId: req.user!.id },
+      where: { userId: req.user!.id, ...(openOnly && { status: { in: ["OPEN", "PARTIALLY_FILLED"] } }) },
       orderBy: { createdAt: "desc" },
-      take: 50,
+      ...(!openOnly && { take: historyLimit(req.query.limit) }),
     });
     res.status(200).json(orders);
   } catch (error: any) {
@@ -94,17 +97,36 @@ export const getOrders = async (req: Request, res: Response) => {
   }
 };
 
-// GET /api/orders/fills
+// GET /api/orders/fills?limit=50
 export const getFills = async (req: Request, res: Response) => {
   try {
     const fills = await prisma.fill.findMany({
       where: { userId: req.user!.id },
       orderBy: { createdAt: "desc" },
-      take: 50,
+      take: historyLimit(req.query.limit),
     });
     res.status(200).json(fills);
   } catch (error: any) {
     console.log("Error in getFills controller", error.message);
+    res.status(500).json({ message: "Internal Server Error" });
+  }
+};
+
+// GET /api/orders/positions — per market, the net dollars and coins from all of the user's trades, after fees
+export const getPositions = async (req: Request, res: Response) => {
+  try {
+    const rows = await prisma.$queryRaw<{ market: string; usd: unknown; qty: unknown }[]>`
+      SELECT asset AS market,
+             SUM(CASE WHEN side = 'SELL' THEN price * qty ELSE -price * qty END
+                 - CASE WHEN "feeAsset" = 'USD' THEN fee ELSE 0 END) AS usd,
+             SUM(CASE WHEN side = 'BUY' THEN qty ELSE -qty END
+                 - CASE WHEN "feeAsset" = 'USD' THEN 0 ELSE fee END) AS qty
+      FROM "Fill" WHERE "userId" = ${req.user!.id} GROUP BY asset`;
+    res.status(200).json(
+      Object.fromEntries(rows.map((r) => [r.market, { usd: Number(r.usd), qty: Number(r.qty) }])),
+    );
+  } catch (error: any) {
+    console.log("Error in getPositions controller", error.message);
     res.status(500).json({ message: "Internal Server Error" });
   }
 };
@@ -131,12 +153,15 @@ export const getBalance = (req: Request, res: Response) => {
   }
 };
 
-// POST /api/orders/deposit
+// POST /api/orders/deposit — free test funds, for one account only
 export const deposit = async (req: Request, res: Response) => {
   const { asset, amount } = req.body;
   const userId = req.user!.id;
 
   try {
+    if (!canAddTestFunds(req.user!.email)) {
+      return res.status(403).json({ message: "This account can't add test funds" });
+    }
     if (!["USD", "SOL", "BTC", "AXIS"].includes(asset) || !isAmount(amount)) {
       return res.status(400).json({ message: "A valid asset and amount are required" });
     }

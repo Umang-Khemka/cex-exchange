@@ -6,6 +6,7 @@ import { prisma } from "../lib/db.js";
 declare global {
   namespace Express {
     interface Request {
+      rawBody?: Buffer;
       user?: { id: number; username: string; email: string };
     }
   }

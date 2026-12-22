@@ -1,7 +1,7 @@
 import { http } from "./client";
 import type { Interval } from "../lib/intervals";
 import { INTERVALS } from "../lib/intervals";
-import type { Balance, Bar, Fill, Market, Order, Orderbook, OrderSide, OrderType, Ticker } from "../types";
+import type { Balance, Bar, Fill, Market, Order, Orderbook, OrderSide, OrderType, Position, Ticker } from "../types";
 
 // Prisma sends Decimal columns as strings, so numbers are converted here once.
 type Raw<T> = { [K in keyof T]: T[K] extends number ? number | string : T[K] };
@@ -36,8 +36,10 @@ export const exchange = {
 
   balances: () => http.get<Record<string, Balance>>("/orders/balance").then((r) => r.data),
 
-  orders: async (): Promise<Order[]> => {
-    const { data } = await http.get<Raw<Order>[]>("/orders");
+  positions: () => http.get<Record<string, Position>>("/orders/positions").then((r) => r.data),
+
+  orders: async (params: { limit: number } | { status: "open" }): Promise<Order[]> => {
+    const { data } = await http.get<Raw<Order>[]>("/orders", { params });
     return data.map((o) => ({
       ...o,
       id: Number(o.id),
@@ -47,14 +49,14 @@ export const exchange = {
     }));
   },
 
-  fills: async (): Promise<Fill[]> => {
+  fills: async (limit: number): Promise<Fill[]> => {
     const { data } = await http.get<
       (Raw<Omit<Fill, "orderId" | "market" | "role">> & {
         originalOrderId: number;
         asset: string;
         fillType: Fill["role"];
       })[]
-    >("/orders/fills");
+    >("/orders/fills", { params: { limit } });
     return data.map((f) => ({
       id: Number(f.id),
       orderId: f.originalOrderId,

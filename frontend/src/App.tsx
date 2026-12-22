@@ -1,5 +1,7 @@
 import { useEffect } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { ACCOUNT_PAGES } from "./lib/accountPages";
+import { AccountPage } from "./pages/AccountPage";
 import { AuthPage } from "./pages/AuthPage";
 import { Workspace } from "./pages/Workspace";
 import { useAccountStore } from "./store/accountStore";
@@ -35,6 +37,9 @@ export default function App() {
     <BrowserRouter>
       <Routes>
         <Route path="/trade/:symbol" element={<Workspace />} />
+        {ACCOUNT_PAGES.map(({ id, path }) => (
+          <Route key={id} path={path} element={<AccountPage key={id} tab={id} />} />
+        ))}
         <Route path="/login" element={<AuthPage key="login" mode="login" />} />
         <Route path="/register" element={<AuthPage key="register" mode="register" />} />
         <Route path="*" element={<Navigate to={`/trade/${lastSymbol}`} replace />} />

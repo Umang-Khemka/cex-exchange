@@ -4,6 +4,7 @@ import { Search } from "lucide-react";
 import { formatPrice } from "../lib/format";
 import { useMarketStore } from "../store/marketStore";
 import { useUiStore } from "../store/uiStore";
+import { CoinBadge } from "./CoinBadge";
 import { Dialog } from "./Dialog";
 
 export function SymbolSearch({ initial = "" }: { initial?: string }) {
@@ -23,7 +24,7 @@ export function SymbolSearch({ initial = "" }: { initial?: string }) {
 
   return (
     <Dialog title="Find a market" onClose={closeDialog} width={520}>
-      <div className="px-5 pt-3">
+      <div className="px-6 pt-3">
         <div className="field">
           <Search size={16} className="text-dim" />
           <input
@@ -45,15 +46,16 @@ export function SymbolSearch({ initial = "" }: { initial?: string }) {
           />
         </div>
       </div>
-      <ul className="max-h-[50vh] overflow-y-auto py-3">
+      <ul className="max-h-[50vh] overflow-y-auto p-3">
         {results.map((m, i) => (
           <li key={m.symbol}>
             <button
               type="button"
               onClick={() => choose(m.symbol)}
               onMouseEnter={() => setActive(i)}
-              className={`flex w-full items-center gap-3 px-5 py-2.5 text-left ${i === active ? "bg-raised" : ""}`}
+              className={`flex w-full items-center gap-3 rounded-md px-3 py-2.5 text-left ${i === active ? "bg-raised" : ""}`}
             >
+              <CoinBadge asset={m.baseAsset} />
               <span className="w-24 font-medium">{m.baseAsset}/{m.quoteAsset}</span>
               <span className="flex-1 text-dim">{m.name}</span>
               <span>{formatPrice(tickers[m.symbol]?.lastPrice)}</span>

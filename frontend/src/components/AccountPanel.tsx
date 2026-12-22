@@ -1,42 +1,26 @@
-import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { ChevronDown, ChevronUp } from "lucide-react";
-import { errorMessage } from "../api/client";
-import { exchange } from "../api/exchange";
-import { formatDateTime, formatPrice, formatQty } from "../lib/format";
+import { ArrowUpRight, ChevronDown, ChevronUp } from "lucide-react";
+import { ACCOUNT_PAGES } from "../lib/accountPages";
 import { useAuthLink } from "../lib/useAuthLink";
-import { isOpen, useAccountStore } from "../store/accountStore";
+import { useAccountStore } from "../store/accountStore";
 import { useAuthStore } from "../store/authStore";
-import { useMarketStore } from "../store/marketStore";
-import { useUiStore, type AccountTab } from "../store/uiStore";
-import type { Order, OrderSide } from "../types";
+import { useUiStore } from "../store/uiStore";
+import { AccountTable } from "./AccountTable";
 
-const TABS: [AccountTab, string][] = [
-  ["open", "Open orders"],
-  ["history", "Order history"],
-  ["fills", "Fills"],
-  ["balances", "Balances"],
-];
-
-const STATUS: Record<Order["status"], string> = {
-  OPEN: "Open",
-  PARTIALLY_FILLED: "Partly filled",
-  FILLED: "Filled",
-  CANCELLED: "Cancelled",
-};
-
+/** A quick view of each account page, kept next to the chart. */
 export function AccountPanel() {
   const { accountTab, accountOpen, set } = useUiStore();
   const authLink = useAuthLink();
   const status = useAuthStore((s) => s.status);
   const loaded = useAccountStore((s) => s.loaded);
-  const openCount = useAccountStore((s) => s.orders.filter(isOpen).length);
+  const openCount = useAccountStore((s) => s.openOrders.length);
+  const current = ACCOUNT_PAGES.find((p) => p.id === accountTab)!;
 
   return (
     <section aria-label="Your account" className="panel flex h-full min-h-0 flex-col">
-      <div className="flex shrink-0 items-center border-b border-line pr-1">
-        <div role="tablist" className="flex min-w-0 flex-1 overflow-x-auto px-1">
-          {TABS.map(([id, label]) => (
+      <div className="flex h-12 shrink-0 items-center gap-1 pr-2">
+        <div role="tablist" className="flex min-w-0 flex-1 gap-0.5 overflow-x-auto px-2.5 [scrollbar-width:none]">
+          {ACCOUNT_PAGES.map(({ id, label }) => (
             <button
               key={id} role="tab" aria-selected={accountTab === id} className="tab"
               onClick={() => set({ accountTab: id, accountOpen: true })}
@@ -45,8 +29,11 @@ export function AccountPanel() {
             </button>
           ))}
         </div>
+        <Link to={current.path} className="btn btn-soft h-8" title={`Open the ${current.label} page`}>
+          Full page <ArrowUpRight size={16} className="text-dim" />
+        </Link>
         <button
-          className="btn btn-ghost w-8 px-0 text-dim max-lg:hidden"
+          className="btn btn-ghost w-8 px-0 text-dim"
           aria-label={accountOpen ? "Collapse account panel" : "Expand account panel"}
           onClick={() => set({ accountOpen: !accountOpen })}
         >
@@ -55,143 +42,14 @@ export function AccountPanel() {
       </div>
       <div className="min-h-0 flex-1 overflow-auto">
         {status === "guest" ? (
-          <div className="flex flex-wrap items-center gap-3 p-4">
+          <div className="flex flex-wrap items-center gap-3 px-4 py-2">
             <p className="text-dim">Log in to see your orders, fills and balances.</p>
-            <Link className="btn bg-raised hover:bg-line" {...authLink("login")}>Log in</Link>
+            <Link className="btn btn-soft" {...authLink("login")}>Log in</Link>
           </div>
         ) : (
-          loaded && <TabContent tab={accountTab} />
+          loaded && <AccountTable tab={accountTab} />
         )}
       </div>
     </section>
-  );
-}
-
-function TabContent({ tab }: { tab: AccountTab }) {
-  const { orders, fills, balances } = useAccountStore();
-  const openDialog = useUiStore((s) => s.openDialog);
-
-  if (tab === "open") {
-    return (
-      <Table head={["Market", "Side", "#Price", "#Amount", "#Filled", "Placed", ""]} empty="No open orders.">
-        {orders.filter(isOpen).map((o) => (
-          <tr key={o.id}>
-            <Pair symbol={o.market} />
-            <Side side={o.side} />
-            <Num>{formatPrice(o.price)}</Num>
-            <Num>{formatQty(o.qty)}</Num>
-            <Num>{formatQty(o.filledQty)}</Num>
-            <Cell dim>{formatDateTime(o.createdAt)}</Cell>
-            <td className="px-3 text-right"><CancelButton id={o.id} /></td>
-          </tr>
-        ))}
-      </Table>
-    );
-  }
-  if (tab === "history") {
-    return (
-      <Table head={["Market", "Side", "#Price", "#Amount", "#Filled", "Status", "Placed"]} empty="You haven't placed an order yet.">
-        {orders.map((o) => (
-          <tr key={o.id}>
-            <Pair symbol={o.market} />
-            <Side side={o.side} />
-            <Num>{formatPrice(o.price)}</Num>
-            <Num>{formatQty(o.qty)}</Num>
-            <Num>{formatQty(o.filledQty)}</Num>
-            <Cell>{STATUS[o.status]}</Cell>
-            <Cell dim>{formatDateTime(o.createdAt)}</Cell>
-          </tr>
-        ))}
-      </Table>
-    );
-  }
-  if (tab === "fills") {
-    return (
-      <Table head={["Market", "Side", "#Price", "#Amount", "#Fee", "Role", "Time"]} empty="No fills yet. Matched orders are listed here.">
-        {fills.map((f) => (
-          <tr key={f.id}>
-            <Pair symbol={f.market} />
-            <Side side={f.side} />
-            <Num>{formatPrice(f.price)}</Num>
-            <Num>{formatQty(f.qty)}</Num>
-            <Num>{formatQty(f.fee, 8)} {f.feeAsset}</Num>
-            <Cell>{f.role === "MAKER" ? "Maker" : "Taker"}</Cell>
-            <Cell dim>{formatDateTime(f.createdAt)}</Cell>
-          </tr>
-        ))}
-      </Table>
-    );
-  }
-  return (
-    <>
-      <Table head={["Asset", "#Available", "#In orders", "#Total"]} empty="No balances.">
-        {Object.entries(balances).map(([asset, b]) => (
-          <tr key={asset}>
-            <Cell>{asset}</Cell>
-            <Num>{formatQty(b.available)}</Num>
-            <Num>{formatQty(b.locked)}</Num>
-            <Num>{formatQty(b.available + b.locked)}</Num>
-          </tr>
-        ))}
-      </Table>
-      <button className="btn m-3 bg-raised hover:bg-line" onClick={() => openDialog("deposit")}>Add test funds</button>
-    </>
-  );
-}
-
-/** A leading # in a heading marks a right-aligned number column. */
-function Table({ head, empty, children }: { head: string[]; empty: string; children: ReactNode[] }) {
-  if (children.length === 0) return <p className="p-4 text-dim">{empty}</p>;
-  return (
-    <table className="w-full whitespace-nowrap [&_tbody_tr:hover]:bg-raised">
-      <thead className="sticky top-0 bg-panel text-left text-dim">
-        <tr>
-          {head.map((h) => (
-            <th key={h} className={`px-3 py-2 font-normal ${h.startsWith("#") ? "text-right" : ""}`}>{h.replace("#", "")}</th>
-          ))}
-        </tr>
-      </thead>
-      <tbody>{children}</tbody>
-    </table>
-  );
-}
-
-function Cell({ children, dim }: { children: ReactNode; dim?: boolean }) {
-  return <td className={`px-3 py-1.5 ${dim ? "text-dim" : ""}`}>{children}</td>;
-}
-
-function Num({ children }: { children: ReactNode }) {
-  return <td className="px-3 py-1.5 text-right">{children}</td>;
-}
-
-function Side({ side }: { side: OrderSide }) {
-  return <td className={`px-3 py-1.5 ${side === "BUY" ? "text-up" : "text-down"}`}>{side === "BUY" ? "Buy" : "Sell"}</td>;
-}
-
-function Pair({ symbol }: { symbol: string }) {
-  const market = useMarketStore((s) => s.markets.find((m) => m.symbol === symbol));
-  return <Cell>{market ? `${market.baseAsset}/${market.quoteAsset}` : symbol.toUpperCase()}</Cell>;
-}
-
-function CancelButton({ id }: { id: number }) {
-  const notify = useUiStore((s) => s.notify);
-  const [busy, setBusy] = useState(false);
-
-  const cancel = async () => {
-    setBusy(true);
-    try {
-      await exchange.cancelOrder(id);
-      notify("Order cancelled");
-      useAccountStore.getState().refreshSoon();
-    } catch (error) {
-      notify(errorMessage(error, "Could not cancel the order."), "error");
-      setBusy(false);
-    }
-  };
-
-  return (
-    <button onClick={cancel} disabled={busy} className="rounded px-2 py-0.5 text-dim hover:bg-line hover:text-ink disabled:opacity-45">
-      Cancel
-    </button>
   );
 }

@@ -3,8 +3,14 @@ import jwt from "jsonwebtoken";
 import { Request, Response } from "express";
 import { prisma } from "../lib/db.js";
 import { store } from "../lib/store.js";
+import { canAddTestFunds } from "../lib/testFunds.js";
 
 const SESSION_DAYS = 7;
+
+// What the browser is told about the signed-in user
+const publicUser = ({ id, username, email }: { id: number; username: string; email: string }) => ({
+  id, username, email, canAddTestFunds: canAddTestFunds(email),
+});
 
 // Signs the user in by setting the httpOnly session cookie
 const startSession = (res: Response, user: { id: number; email: string }) => {
@@ -67,7 +73,7 @@ export const register = async (req: Request, res: Response) => {
 
     res.status(201).json({
       message: "Registered successfully",
-      user: { id: user.id, username: user.username, email: user.email },
+      user: publicUser(user),
     });
   } catch (error: any) {
     console.log("Error in register controller", error.message);
@@ -93,7 +99,7 @@ export const login = async (req: Request, res: Response) => {
 
     res.status(200).json({
       message: "Login successful",
-      user: { id: user.id, username: user.username, email: user.email },
+      user: publicUser(user),
     });
   } catch (error: any) {
     console.log("Error in login controller", error.message);
@@ -113,5 +119,5 @@ export const logout = (_req: Request, res: Response) => {
 
 // GET /api/auth/me
 export const getMe = (req: Request, res: Response) => {
-  res.status(200).json({ user: req.user });
+  res.status(200).json({ user: publicUser(req.user!) });
 };

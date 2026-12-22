@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useState, type CSSProperties, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { errorMessage } from "../api/client";
 import { exchange } from "../api/exchange";
@@ -10,13 +10,17 @@ import { useMarketStore } from "../store/marketStore";
 import { useDraft, useUiStore } from "../store/uiStore";
 import type { Market } from "../types";
 
+// Shown as an estimate only. The backend charges the real fee (backend/src/lib/fee.ts).
+const MAX_FEE = 0.002;
+
 export function OrderTicket({ market }: { market: Market }) {
   const { symbol, baseAsset, quoteAsset } = market;
   const { side, type, price, qty } = useDraft(symbol);
-  const { editDraft, notify } = useUiStore();
+  const { editDraft, notify, openDialog } = useUiStore();
   const navigate = useNavigate();
   const authLink = useAuthLink();
   const signedIn = useAuthStore((s) => s.status === "authenticated");
+  const testFunds = useAuthStore((s) => s.user?.canAddTestFunds);
   const balances = useAccountStore((s) => s.balances);
   const book = useMarketStore((s) => s.book);
   const [error, setError] = useState<string | null>(null);
@@ -30,15 +34,19 @@ export function OrderTicket({ market }: { market: Market }) {
   const qtyValue = Number(qty) || 0;
   const priceValue = isMarket ? (bestPrice ?? 0) : Number(price) || 0;
   const total = priceValue * qtyValue;
+  const received = (buying ? qtyValue : total) * (1 - MAX_FEE);
+  const canSlide = available > 0 && (!buying || priceValue > 0);
+  const portion = canSlide ? Math.min(100, Math.round(((buying ? total : qtyValue) / available) * 100)) : 0;
 
   const edit = (patch: Parameters<typeof editDraft>[1]) => {
     setError(null);
     editDraft(symbol, patch);
   };
 
-  const fillPortion = (portion: number) => {
-    const amount = buying ? (available * portion) / priceValue : available * portion;
-    edit({ qty: String(floorTo(amount, 6)) });
+  const fillPortion = (percent: number) => {
+    const funds = (available * percent) / 100;
+    const amount = floorTo(buying ? funds / priceValue : funds, 6);
+    edit({ qty: amount > 0 ? String(amount) : "" });
   };
 
   const submit = async (e: FormEvent) => {
@@ -77,53 +85,78 @@ export function OrderTicket({ market }: { market: Market }) {
   };
 
   return (
-    <form onSubmit={submit} noValidate aria-label="Place an order" className="panel flex shrink-0 flex-col gap-3 p-3">
-      <div role="group" aria-label="Side" className="grid grid-cols-2 gap-1 rounded-md bg-base p-1">
-        <button
-          type="button" aria-pressed={buying} onClick={() => edit({ side: "BUY" })}
-          className="h-8 rounded font-semibold text-dim hover:text-ink aria-pressed:bg-up aria-pressed:text-base-dark"
-        >
-          Buy
-        </button>
-        <button
-          type="button" aria-pressed={!buying} onClick={() => edit({ side: "SELL" })}
-          className="h-8 rounded font-semibold text-dim hover:text-ink aria-pressed:bg-down aria-pressed:text-base-dark"
-        >
-          Sell
-        </button>
-      </div>
-
-      <div role="group" aria-label="Order type" className="-my-1 flex gap-4">
-        {(["LIMIT", "MARKET"] as const).map((t) => (
+    <form onSubmit={submit} noValidate aria-label="Place an order" className="panel flex shrink-0 flex-col gap-3.5 p-3.5">
+      <div role="group" aria-label="Side" className="relative grid grid-cols-2 rounded-md bg-base p-1">
+        <span
+          aria-hidden="true"
+          className={`absolute inset-y-1 left-1 w-[calc(50%-4px)] rounded-sm transition-[translate,background-color] duration-200 ease-out ${
+            buying ? "bg-up" : "translate-x-full bg-down"
+          }`}
+        />
+        {(["BUY", "SELL"] as const).map((s) => (
           <button
-            key={t} type="button" aria-pressed={type === t} onClick={() => edit({ type: t })}
-            className="py-1 font-medium text-dim hover:text-ink aria-pressed:text-ink aria-pressed:underline aria-pressed:decoration-2 aria-pressed:underline-offset-6"
+            key={s} type="button" aria-pressed={side === s} onClick={() => edit({ side: s })}
+            className="relative h-9 rounded-sm text-[15px] font-semibold text-dim transition-colors hover:text-ink aria-pressed:text-base-dark"
           >
-            {t === "LIMIT" ? "Limit" : "Market"}
+            {s === "BUY" ? "Buy" : "Sell"}
           </button>
         ))}
       </div>
 
-      {!isMarket && <div>
-        <div className="mb-1.5 flex justify-between">
-          <label htmlFor="ticket-price">Limit price</label>
-          {bestPrice != null && (
-            <button type="button" className="text-accent hover:underline" onClick={() => edit({ price: String(bestPrice) })}>
-              Use {formatPrice(bestPrice)}
+      <div>
+        <div role="group" aria-label="Order type" className="-ml-0.5 flex gap-0.5">
+          {(["LIMIT", "MARKET"] as const).map((t) => (
+            <button key={t} type="button" aria-pressed={type === t} onClick={() => edit({ type: t })} className="tab">
+              {t === "LIMIT" ? "Limit" : "Market"}
+            </button>
+          ))}
+        </div>
+        <p className="mt-1.5 text-dim">
+          {isMarket
+            ? `${buying ? "Buys" : "Sells"} now at the best price available.`
+            : `Waits until it can ${buying ? "buy" : "sell"} at your price or better.`}
+        </p>
+      </div>
+
+      {!isMarket && (
+        <div>
+          <div className="mb-1.5 flex justify-between">
+            <label htmlFor="ticket-price">Price</label>
+            {bestPrice != null && (
+              <button type="button" className="text-accent hover:underline" onClick={() => edit({ price: String(bestPrice) })}>
+                Use {formatPrice(bestPrice)}
+              </button>
+            )}
+          </div>
+          <div className="field">
+            <input
+              id="ticket-price" type="number" inputMode="decimal" min="0" step="any" placeholder="0.00"
+              value={price} onChange={(e) => edit({ price: e.target.value })}
+            />
+            <span className="text-dim">{quoteAsset}</span>
+          </div>
+        </div>
+      )}
+
+      <div>
+        <div className="mb-1.5 flex justify-between gap-2">
+          <label htmlFor="ticket-qty">Amount</label>
+          {signedIn && available > 0 && (
+            <span className="truncate text-dim">
+              {unit === quoteAsset ? formatMoney(available) : formatQty(available)} {unit} available
+            </span>
+          )}
+          {signedIn && available <= 0 && (
+            <button type="button" className="text-accent hover:underline" onClick={() => {
+                if (buying) openDialog("deposit");
+                else if (testFunds) openDialog("testFunds");
+                else edit({ side: "BUY" });
+              }}
+            >
+              No {unit} yet. {buying ? "Deposit" : testFunds ? "Add test funds" : "Buy some first"}
             </button>
           )}
         </div>
-        <div className="field">
-          <input
-            id="ticket-price" type="number" inputMode="decimal" min="0" step="any" placeholder="0.00"
-            value={price} onChange={(e) => edit({ price: e.target.value })}
-          />
-          <span className="text-dim">{quoteAsset}</span>
-        </div>
-      </div>}
-
-      <div>
-        <label htmlFor="ticket-qty" className="mb-1.5 block">Amount</label>
         <div className="field">
           <input
             id="ticket-qty" type="number" inputMode="decimal" min="0" step="any" placeholder="0"
@@ -132,37 +165,44 @@ export function OrderTicket({ market }: { market: Market }) {
           <span className="text-dim">{baseAsset}</span>
         </div>
         {signedIn && (
-          <div className="mt-1.5 grid grid-cols-4 gap-1">
-            {[25, 50, 75, 100].map((pct) => (
-              <button
-                key={pct} type="button" onClick={() => fillPortion(pct / 100)}
-                disabled={available <= 0 || (buying && priceValue <= 0)}
-                className="h-7 rounded bg-raised text-dim hover:text-ink disabled:opacity-45"
-              >
-                {pct}%
-              </button>
-            ))}
+          <div className="mt-2 flex items-center gap-3">
+            <input
+              type="range" min={0} max={100} step={1} value={portion} disabled={!canSlide}
+              aria-label={`Share of your ${unit} to use`} aria-valuetext={`${portion}%`}
+              onChange={(e) => fillPortion(Number(e.target.value))}
+              className="slider" style={{ "--fill": `${portion}%` } as CSSProperties}
+            />
+            <button
+              type="button" disabled={!canSlide} onClick={() => fillPortion(100)}
+              className="w-11 shrink-0 text-right text-dim hover:text-ink disabled:opacity-45"
+              title={`Use all your ${unit}`}
+            >
+              {portion > 0 ? `${portion}%` : "Max"}
+            </button>
           </div>
         )}
       </div>
 
-      <dl className="grid grid-cols-[1fr_auto] gap-y-1 [&>dd]:text-right">
-        <dt className="text-dim">{isMarket ? "Estimated total" : "Total"}</dt>
-        <dd>{formatMoney(total)} {quoteAsset}</dd>
-        {signedIn && (
-          <>
-            <dt className="text-dim">Available</dt>
-            <dd>{unit === quoteAsset ? formatMoney(available) : formatQty(available)} {unit}</dd>
-          </>
-        )}
-      </dl>
+      {total > 0 && (
+        <dl className="grid grid-cols-[1fr_auto] gap-y-1 [&>dd]:text-right">
+          <dt className="text-dim">{buying ? "You pay" : "You sell"}{isMarket && buying ? " about" : ""}</dt>
+          <dd>{buying ? `${formatMoney(total)} ${quoteAsset}` : `${formatQty(qtyValue)} ${baseAsset}`}</dd>
+          <dt className="text-dim">You get about</dt>
+          <dd className="font-medium">
+            {buying ? `${formatQty(received)} ${baseAsset}` : `${formatMoney(received)} ${quoteAsset}`}
+          </dd>
+          <dt className="col-span-2 text-dim">After a fee of up to 0.2%</dt>
+        </dl>
+      )}
 
       {error && <p role="alert" className="text-down">{error}</p>}
       <button
         type="submit" disabled={busy}
-        className={`btn h-10 font-semibold text-base-dark hover:brightness-110 ${buying ? "bg-up" : "bg-down"}`}
+        className={`btn h-12 text-[15px] font-semibold text-base-dark hover:brightness-110 ${buying ? "bg-up" : "bg-down"}`}
       >
-        {signedIn ? `${buying ? "Buy" : "Sell"} ${baseAsset}` : `Log in to ${buying ? "buy" : "sell"}`}
+        {signedIn
+          ? `${buying ? "Buy" : "Sell"} ${qtyValue > 0 ? `${formatQty(qtyValue)} ` : ""}${baseAsset}`
+          : `Log in to ${buying ? "buy" : "sell"}`}
       </button>
     </form>
   );

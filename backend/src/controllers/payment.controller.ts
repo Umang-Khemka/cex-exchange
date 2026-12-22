@@ -1,210 +1,169 @@
 import { Request, Response } from "express";
-import crypto                from "crypto";
-import { razorpay }          from "../lib/razorpay.js";
-import { prisma }            from "../lib/db.js";
-import { store }             from "../lib/store.js";
+import { razorpay } from "../lib/razorpay.js";
+import { prisma } from "../lib/db.js";
+import { historyLimit } from "../lib/historyLimit.js";
+import { getInrPerUsd } from "../lib/fxRate.js";
+import { creditPayment, hasValidSignature, MAX_INR, MIN_INR, toUsd } from "../lib/payments.js";
 
-// INR to USD conversion rate (in production fetch from live API)
-const INR_TO_USD = 0.012;
+const NOT_SET_UP = { message: "Payments aren't set up on this server" };
+
+const logError = (where: string, error: any) =>
+  // Razorpay errors carry their text in `error.description`
+  console.log(`Error in ${where} controller`, error?.error?.description ?? error?.message);
+
+// GET /api/payments/config
+export const getConfig = async (_req: Request, res: Response) => {
+  res.status(200).json({
+    enabled:   razorpay !== null,
+    testMode:  razorpay?.keyId.startsWith("rzp_test_") ?? false,
+    inrPerUsd: await getInrPerUsd(), // null when no rate is available
+    minInr:    MIN_INR,
+    maxInr:    MAX_INR,
+  });
+};
 
 // POST /api/payments/create-order
 export const createOrder = async (req: Request, res: Response) => {
-  const { amount } = req.body; // amount in INR
+  const { amount } = req.body ?? {}; // whole rupees
   const userId = req.user!.id;
 
   try {
-    if (!amount || amount < 100) {
-      return res.status(400).json({ message: "Minimum deposit is ₹100" });
+    if (!razorpay) return res.status(503).json(NOT_SET_UP);
+    if (!Number.isInteger(amount) || amount < MIN_INR || amount > MAX_INR) {
+      return res.status(400).json({
+        message: `Enter a whole amount from ₹${MIN_INR} to ₹${MAX_INR.toLocaleString("en-IN")}`,
+      });
     }
 
-    // create Razorpay order
-    const razorpayOrder = await razorpay.orders.create({
-      amount:   amount * 100, // Razorpay expects paise (1 INR = 100 paise)
+    const rate = await getInrPerUsd();
+    if (rate === null) {
+      return res.status(503).json({ message: "The exchange rate isn't available right now. Try again soon." });
+    }
+    const usd = toUsd(amount, rate); // fixed now, so the user gets what they were shown
+
+    const order = await razorpay.client.orders.create({
+      amount:   amount * 100, // paise
       currency: "INR",
       receipt:  `receipt_${userId}_${Date.now()}`,
     });
-
-    // save payment record in DB with PENDING status
     await prisma.payment.create({
-      data: {
-        userId,
-        razorpayOrderId: razorpayOrder.id,
-        amount,
-        currency:        "INR",
-        status:          "PENDING",
-        asset:           "USD",
-      },
+      data: { userId, razorpayOrderId: order.id, amount, credit: usd, currency: "INR", status: "PENDING", asset: "USD" },
     });
 
-    res.status(201).json({
-      orderId:  razorpayOrder.id,
-      amount,
-      currency: "INR",
-      keyId:    process.env.RAZORPAY_KEY_ID,
-    });
+    res.status(201).json({ orderId: order.id, amount, currency: "INR", keyId: razorpay.keyId, usd });
   } catch (error: any) {
-    console.log("Error in createOrder controller", error.message);
-    res.status(500).json({ message: "Internal Server Error" });
+    logError("createOrder", error);
+    res.status(502).json({ message: "Could not start the payment. Try again." });
   }
 };
 
-// POST /api/payments/verify
-// called from frontend after user completes payment
+/** Asks Razorpay whether an order was paid, and credits it if so. Returns the USD added, or null. */
+async function settleOrder({ client }: NonNullable<typeof razorpay>, orderId: string) {
+  const { items } = await client.orders.fetchPayments(orderId);
+  let paid = items.find((p) => p.status === "captured");
+  const authorized = items.find((p) => p.status === "authorized");
+  if (!paid && authorized) {
+    paid = await client.payments.capture(authorized.id, Number(authorized.amount), authorized.currency);
+  }
+  if (!paid) return null;
+  return creditPayment({ orderId, paymentId: paid.id, paise: Number(paid.amount), currency: paid.currency });
+}
+
+// POST /api/payments/verify — the browser calls this after a payment
 export const verifyPayment = async (req: Request, res: Response) => {
-  const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = req.body;
-  const userId = req.user!.id;
+  const { razorpay_order_id: orderId, razorpay_payment_id: paymentId, razorpay_signature: signature } = req.body ?? {};
 
   try {
-    // verify signature — this is the security check
-    // signature = HMAC-SHA256(order_id + "|" + payment_id, secret)
-    const body      = razorpay_order_id + "|" + razorpay_payment_id;
-    const expected  = crypto
-      .createHmac("sha256", process.env.RAZORPAY_KEY_SECRET!)
-      .update(body)
-      .digest("hex");
-
-    if (expected !== razorpay_signature) {
+    if (!razorpay) return res.status(503).json(NOT_SET_UP);
+    if (!hasValidSignature(`${orderId}|${paymentId}`, signature, razorpay.keySecret)) {
       return res.status(400).json({ message: "Invalid payment signature" });
     }
-
-    // find the pending payment
-    const payment = await prisma.payment.findUnique({
-      where: { razorpayOrderId: razorpay_order_id },
-    });
-
-    if (!payment) {
+    const payment = await prisma.payment.findUnique({ where: { razorpayOrderId: orderId } });
+    if (!payment || payment.userId !== req.user!.id) {
       return res.status(404).json({ message: "Payment not found" });
     }
-    if (payment.userId !== userId) {
-      return res.status(403).json({ message: "Unauthorized" });
-    }
-    if (payment.status === "COMPLETED") {
-      return res.status(400).json({ message: "Payment already processed" });
-    }
 
-    // convert INR to USD
-    const usdAmount = Number(payment.amount) * INR_TO_USD;
-
-    // update payment status in DB
-    await prisma.payment.update({
-      where: { razorpayOrderId: razorpay_order_id },
-      data: {
-        razorpayPaymentId: razorpay_payment_id,
-        status:            "COMPLETED",
-      },
-    });
-
-    // credit USD balance in DB
-    await prisma.balance.upsert({
-      where:  { userId_asset: { userId, asset: "USD" } },
-      update: { available: { increment: usdAmount } },
-      create: { userId, asset: "USD", available: usdAmount, locked: 0 },
-    });
-
-    // credit USD balance in RAM
-    store.initUserBalance(userId, "USD", 0);
-    const bal = store.getBalance(userId, "USD");
-    bal.available += usdAmount;
-
-    res.status(200).json({
-      message:   "Payment successful",
-      usdCredited: usdAmount,
-      balance:   store.getBalance(userId, "USD"),
-    });
+    const usd = await settleOrder(razorpay, orderId);
+    if (usd === null) return res.status(202).json({ status: "PENDING" });
+    res.status(200).json({ status: "COMPLETED", usd });
   } catch (error: any) {
-    console.log("Error in verifyPayment controller", error.message);
-    res.status(500).json({ message: "Internal Server Error" });
+    logError("verifyPayment", error);
+    res.status(502).json({ message: "Could not confirm the payment yet" });
   }
 };
 
-// POST /api/payments/webhook
-// Razorpay calls this directly — backup in case frontend verify fails
-export const webhook = async (req: Request, res: Response) => {
+// POST /api/payments/:orderId/check — for payments the browser never got to confirm
+export const checkPayment = async (req: Request, res: Response) => {
+  const orderId = req.params.orderId as string;
+
   try {
-    const signature = req.headers["x-razorpay-signature"] as string;
+    if (!razorpay) return res.status(503).json(NOT_SET_UP);
+    const payment = await prisma.payment.findUnique({ where: { razorpayOrderId: orderId } });
+    if (!payment || payment.userId !== req.user!.id) {
+      return res.status(404).json({ message: "Payment not found" });
+    }
+    if (payment.status === "COMPLETED") {
+      return res.status(200).json({ status: "COMPLETED", usd: Number(payment.credit) });
+    }
 
-    // verify webhook signature
-    const body     = JSON.stringify(req.body);
-    const expected = crypto
-      .createHmac("sha256", process.env.WEBHOOK_SECRET!)
-      .update(body)
-      .digest("hex");
+    const usd = await settleOrder(razorpay, orderId);
+    res.status(200).json(usd === null ? { status: payment.status } : { status: "COMPLETED", usd });
+  } catch (error: any) {
+    logError("checkPayment", error);
+    res.status(502).json({ message: "Could not check the payment. Try again." });
+  }
+};
 
-    if (expected !== signature) {
+// POST /api/payments/webhook — Razorpay calls this directly
+export const webhook = async (req: Request, res: Response) => {
+  const secret = process.env.WEBHOOK_SECRET;
+
+  try {
+    if (!secret) return res.status(503).json(NOT_SET_UP);
+    // The signature covers the exact bytes sent, not the re-serialised JSON.
+    if (!req.rawBody || !hasValidSignature(req.rawBody, req.headers["x-razorpay-signature"], secret)) {
       return res.status(400).json({ message: "Invalid webhook signature" });
     }
 
-    const event = req.body.event;
-
-    // only handle successful payments
+    const { event, payload } = req.body;
+    const entity = payload?.payment?.entity;
     if (event === "payment.captured") {
-      const paymentData   = req.body.payload.payment.entity;
-      const razorpayOrderId = paymentData.order_id;
-      const razorpayPaymentId = paymentData.id;
-
-      // find the payment
-      const payment = await prisma.payment.findUnique({
-        where: { razorpayOrderId },
+      await creditPayment({
+        orderId: entity.order_id, paymentId: entity.id, paise: entity.amount, currency: entity.currency,
       });
-
-      if (!payment || payment.status === "COMPLETED") {
-        return res.status(200).json({ message: "Already processed" });
-      }
-
-      // convert INR to USD
-      const usdAmount = Number(payment.amount) * INR_TO_USD;
-
-      // update payment
-      await prisma.payment.update({
-        where: { razorpayOrderId },
-        data:  { razorpayPaymentId, status: "COMPLETED" },
-      });
-
-      // credit balance in DB
-      await prisma.balance.upsert({
-        where:  { userId_asset: { userId: payment.userId, asset: "USD" } },
-        update: { available: { increment: usdAmount } },
-        create: { userId: payment.userId, asset: "USD", available: usdAmount, locked: 0 },
-      });
-
-      // credit balance in RAM
-      store.initUserBalance(payment.userId, "USD", 0);
-      const bal = store.getBalance(payment.userId, "USD");
-      bal.available += usdAmount;
-
-      console.log(`✅ Payment credited: $${usdAmount} USD to user ${payment.userId}`);
-    }
-
-    if (event === "payment.failed") {
-      const paymentData     = req.body.payload.payment.entity;
-      const razorpayOrderId = paymentData.order_id;
-
-      await prisma.payment.update({
-        where: { razorpayOrderId },
+    } else if (event === "payment.failed") {
+      // The user can still retry the same order, so this never overrides a completed payment.
+      await prisma.payment.updateMany({
+        where: { razorpayOrderId: entity.order_id, status: "PENDING" },
         data:  { status: "FAILED" },
       });
-
-      console.log(`❌ Payment failed for order ${razorpayOrderId}`);
     }
-
     res.status(200).json({ message: "Webhook processed" });
   } catch (error: any) {
-    console.log("Error in webhook controller", error.message);
+    logError("webhook", error);
     res.status(500).json({ message: "Internal Server Error" });
   }
 };
 
-// GET /api/payments/history
+// GET /api/payments/history?limit=50
 export const getPaymentHistory = async (req: Request, res: Response) => {
   try {
     const payments = await prisma.payment.findMany({
       where:   { userId: req.user!.id },
       orderBy: { createdAt: "desc" },
-      take:    20,
+      take:    historyLimit(req.query.limit),
     });
-    res.status(200).json(payments);
+    res.status(200).json(
+      payments.map((p) => ({
+        orderId:   p.razorpayOrderId,
+        inr:       Number(p.amount),
+        usd:       Number(p.credit),
+        status:    p.status,
+        createdAt: p.createdAt,
+      })),
+    );
   } catch (error: any) {
-    console.log("Error in getPaymentHistory controller", error.message);
+    logError("getPaymentHistory", error);
     res.status(500).json({ message: "Internal Server Error" });
   }
 };

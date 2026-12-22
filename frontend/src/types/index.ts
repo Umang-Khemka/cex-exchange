@@ -6,6 +6,7 @@ export interface User {
   id: number;
   username: string;
   email: string;
+  canAddTestFunds: boolean; // one account only, enforced by the backend
 }
 
 export interface Market {
@@ -56,6 +57,12 @@ export interface Balance {
   locked: number;
 }
 
+/** Net dollars and coins from all trades in one market, after fees. */
+export interface Position {
+  usd: number;
+  qty: number;
+}
+
 export interface Order {
   id: number;
   market: string;
@@ -65,6 +72,14 @@ export interface Order {
   type: OrderType;
   side: OrderSide;
   status: OrderStatus;
+  createdAt: string;
+}
+
+export interface Payment {
+  orderId: string;
+  inr: number;
+  usd: number;
+  status: "PENDING" | "COMPLETED" | "FAILED";
   createdAt: string;
 }
 

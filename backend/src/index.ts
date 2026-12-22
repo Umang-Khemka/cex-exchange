@@ -10,8 +10,9 @@ import { wsManager } from "./lib/websocket.js";
 import authRoutes from "./routes/auth.routes.js";
 import orderRoutes from "./routes/order.routes.js";
 import marketRoutes from "./routes/market.routes.js";
+import paymentRoutes from "./routes/payment.routes.js";
 import { startDbWorker, waitForPendingWrites } from "./workers/dbWorker.js";
-import { globalLimiter, authLimiter, depositLimiter } from "./middlewares/rateLimiter.js";
+import { globalLimiter, authLimiter } from "./middlewares/rateLimiter.js";
 
 startDbWorker(); // start the DB worker for async writes
 
@@ -20,7 +21,8 @@ const PORT = process.env.PORT || 3000;
 const server = http.createServer(app); // http server wrapping express
 
 app.use(cors({ origin: "http://localhost:5173", credentials: true }));
-app.use(express.json());
+// keep the original bytes: Razorpay signs those, not the parsed JSON
+app.use(express.json({ verify: (req, _res, buf) => { (req as express.Request).rawBody = buf; } }));
 app.use(cookieParser());
 app.use(globalLimiter);
 
@@ -28,7 +30,7 @@ app.use(globalLimiter);
 app.use(["/api/auth/login", "/api/auth/register"], authLimiter);
 app.use("/api/auth", authRoutes);
 app.use("/api/orders", orderRoutes);
-// app.use("/api/deposits", depositLimiter, depositRoutes);
+app.use("/api/payments", paymentRoutes);
 app.use("/api/markets", marketRoutes);
 
 app.get("/health", (_req, res) => res.json({ status: "ok" }));
