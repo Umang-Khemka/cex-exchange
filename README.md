@@ -230,6 +230,19 @@ npm run dev
 | GET    | `/api/orders/balance`     | Current balance     |
 | POST   | `/api/orders/deposit`     | Deposit funds        |
 
+### Payments (Razorpay)
+
+| Method | Endpoint                         | Description                          |
+|--------|----------------------------------|--------------------------------------|
+| GET    | `/api/payments/config`           | Rate, limits and test mode           |
+| POST   | `/api/payments/create-order`     | Start a deposit                      |
+| POST   | `/api/payments/verify`           | Confirm a payment from the browser   |
+| POST   | `/api/payments/:orderId/check`   | Re-check an unconfirmed payment      |
+| GET    | `/api/payments/history`          | Deposit history                      |
+| POST   | `/api/payments/webhook`          | Called by Razorpay                   |
+
+Needs `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` in `backend/.env`. Live keys are refused unless `NODE_ENV=production`. The webhook also needs `WEBHOOK_SECRET`. The USD/INR rate is a daily reference rate from Frankfurter, with [ExchangeRate-API](https://www.exchangerate-api.com) as a backup.
+
 ### Markets
 
 | Method | Endpoint                          | Description        |

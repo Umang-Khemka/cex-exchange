@@ -3,19 +3,21 @@ import { Link } from "react-router-dom";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { errorMessage } from "../api/client";
 import { exchange } from "../api/exchange";
-import { formatDateTime, formatPrice, formatQty } from "../lib/format";
+import { paymentsApi } from "../api/payments";
+import { formatDateTime, formatMoney, formatPrice, formatQty } from "../lib/format";
 import { useAuthLink } from "../lib/useAuthLink";
 import { isOpen, useAccountStore } from "../store/accountStore";
 import { useAuthStore } from "../store/authStore";
 import { useMarketStore } from "../store/marketStore";
 import { useUiStore, type AccountTab } from "../store/uiStore";
-import type { Order, OrderSide } from "../types";
+import type { Order, OrderSide, Payment } from "../types";
 
 const TABS: [AccountTab, string][] = [
   ["open", "Open orders"],
   ["history", "Order history"],
   ["fills", "Fills"],
   ["balances", "Balances"],
+  ["deposits", "Deposits"],
 ];
 
 const STATUS: Record<Order["status"], string> = {
@@ -23,6 +25,12 @@ const STATUS: Record<Order["status"], string> = {
   PARTIALLY_FILLED: "Partly filled",
   FILLED: "Filled",
   CANCELLED: "Cancelled",
+};
+
+const PAYMENT_STATUS: Record<Payment["status"], string> = {
+  PENDING: "Not completed",
+  COMPLETED: "Completed",
+  FAILED: "Failed",
 };
 
 export function AccountPanel() {
@@ -68,7 +76,7 @@ export function AccountPanel() {
 }
 
 function TabContent({ tab }: { tab: AccountTab }) {
-  const { orders, fills, balances } = useAccountStore();
+  const { orders, fills, balances, payments } = useAccountStore();
   const openDialog = useUiStore((s) => s.openDialog);
 
   if (tab === "open") {
@@ -122,6 +130,24 @@ function TabContent({ tab }: { tab: AccountTab }) {
       </Table>
     );
   }
+  if (tab === "deposits") {
+    return (
+      <>
+        <Table head={["#Paid", "#Received", "Status", "Started", ""]} empty="No deposits yet.">
+          {payments.map((p) => (
+            <tr key={p.orderId}>
+              <Num>₹{p.inr.toLocaleString("en-IN")}</Num>
+              <Num>{p.status === "COMPLETED" ? `$${formatMoney(p.usd)}` : "–"}</Num>
+              <Cell>{PAYMENT_STATUS[p.status]}</Cell>
+              <Cell dim>{formatDateTime(p.createdAt)}</Cell>
+              <td className="px-3 text-right">{p.status !== "COMPLETED" && <CheckPaymentButton orderId={p.orderId} />}</td>
+            </tr>
+          ))}
+        </Table>
+        <button className="btn m-3 bg-raised hover:bg-line" onClick={() => openDialog("deposit")}>Deposit</button>
+      </>
+    );
+  }
   return (
     <>
       <Table head={["Asset", "#Available", "#In orders", "#Total"]} empty="No balances.">
@@ -134,7 +160,10 @@ function TabContent({ tab }: { tab: AccountTab }) {
           </tr>
         ))}
       </Table>
-      <button className="btn m-3 bg-raised hover:bg-line" onClick={() => openDialog("deposit")}>Add test funds</button>
+      <div className="flex gap-2 p-3">
+        <button className="btn bg-raised hover:bg-line" onClick={() => openDialog("deposit")}>Deposit</button>
+        <button className="btn bg-raised hover:bg-line" onClick={() => openDialog("testFunds")}>Add test funds</button>
+      </div>
     </>
   );
 }
@@ -192,6 +221,29 @@ function CancelButton({ id }: { id: number }) {
   return (
     <button onClick={cancel} disabled={busy} className="rounded px-2 py-0.5 text-dim hover:bg-line hover:text-ink disabled:opacity-45">
       Cancel
+    </button>
+  );
+}
+
+function CheckPaymentButton({ orderId }: { orderId: string }) {
+  const notify = useUiStore((s) => s.notify);
+  const [busy, setBusy] = useState(false);
+
+  const check = async () => {
+    setBusy(true);
+    try {
+      const { status, usd } = await paymentsApi.check(orderId);
+      notify(status === "COMPLETED" ? `Deposit complete. $${formatMoney(usd!)} added` : "Razorpay has no payment for this deposit.");
+      if (status === "COMPLETED") useAccountStore.getState().refresh();
+    } catch (error) {
+      notify(errorMessage(error, "Could not check the payment."), "error");
+    }
+    setBusy(false);
+  };
+
+  return (
+    <button onClick={check} disabled={busy} className="rounded px-2 py-0.5 text-dim hover:bg-line hover:text-ink disabled:opacity-45">
+      Check status
     </button>
   );
 }

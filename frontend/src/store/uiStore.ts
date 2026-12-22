@@ -4,9 +4,9 @@ import type { Interval } from "../lib/intervals";
 import type { OrderSide, OrderType } from "../types";
 
 export type ChartStyle = "candles" | "line" | "area";
-export type AccountTab = "open" | "history" | "fills" | "balances";
+export type AccountTab = "open" | "history" | "fills" | "balances" | "deposits";
 export type MobileView = "chart" | "trade" | "book" | "account";
-export type DialogName = "search" | "deposit";
+export type DialogName = "search" | "deposit" | "testFunds";
 
 export interface TicketDraft {
   side: OrderSide;

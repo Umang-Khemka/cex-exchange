@@ -1,7 +1,8 @@
 import { create } from "zustand";
+import { paymentsApi } from "../api/payments";
 import { exchange } from "../api/exchange";
 import { socket } from "../lib/websocket";
-import type { Balance, Fill, Order } from "../types";
+import type { Balance, Fill, Order, Payment } from "../types";
 import { useAuthStore } from "./authStore";
 
 interface AccountState {
@@ -9,13 +10,14 @@ interface AccountState {
   balances: Record<string, Balance>;
   orders: Order[];
   fills: Fill[];
+  payments: Payment[];
   refresh: () => Promise<void>;
   /** Orders are written to the database in the background, so look again shortly after. */
   refreshSoon: () => void;
   clear: () => void;
 }
 
-const EMPTY = { loaded: false, balances: {}, orders: [], fills: [] };
+const EMPTY = { loaded: false, balances: {}, orders: [], fills: [], payments: [] };
 
 let loading = false;
 let again = false;
@@ -34,12 +36,13 @@ export const useAccountStore = create<AccountState>((set, get) => ({
     }
     loading = true;
     try {
-      const [balances, orders, fills] = await Promise.all([
+      const [balances, orders, fills, payments] = await Promise.all([
         exchange.balances(),
         exchange.orders(),
         exchange.fills(),
+        paymentsApi.history(),
       ]);
-      if (useAuthStore.getState().user?.id === userId) set({ loaded: true, balances, orders, fills });
+      if (useAuthStore.getState().user?.id === userId) set({ loaded: true, balances, orders, fills, payments });
     } catch {
       // Keep the last known values. An expired session is handled by the auth store.
     } finally {

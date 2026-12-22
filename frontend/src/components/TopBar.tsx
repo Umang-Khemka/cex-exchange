@@ -1,6 +1,6 @@
 import { useRef } from "react";
 import { Link } from "react-router-dom";
-import { AreaChart, CandlestickChart, ChevronDown, LineChart, LogOut, PanelRight, Plus, Search } from "lucide-react";
+import { AreaChart, CandlestickChart, ChevronDown, LineChart, LogOut, PanelRight, Plus, Search, Wallet } from "lucide-react";
 import { INTERVAL_NAMES } from "../lib/intervals";
 import { useAuthLink } from "../lib/useAuthLink";
 import { useAuthStore } from "../store/authStore";
@@ -51,6 +51,9 @@ function AccountMenu() {
       >
         <p className="truncate px-3 py-2 text-dim">{user.email}</p>
         <button className="btn btn-ghost w-full justify-start" onClick={run(() => openDialog("deposit"))}>
+          <Wallet size={16} /> Deposit
+        </button>
+        <button className="btn btn-ghost w-full justify-start" onClick={run(() => openDialog("testFunds"))}>
           <Plus size={16} /> Add test funds
         </button>
         <button className="btn btn-ghost w-full justify-start" onClick={run(logout)}>

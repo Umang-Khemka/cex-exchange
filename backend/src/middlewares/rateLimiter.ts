@@ -27,10 +27,10 @@ export const orderLimiter = rateLimit({
   legacyHeaders:   false,
 });
 
-// deposit — 5 per hour
+// starting a deposit — 20 per hour
 export const depositLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
-  max:      5,
+  max:      20,
   message:  { message: "Too many deposit attempts, try again later" },
   standardHeaders: true,
   legacyHeaders:   false,

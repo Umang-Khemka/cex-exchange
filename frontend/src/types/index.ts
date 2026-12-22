@@ -68,6 +68,14 @@ export interface Order {
   createdAt: string;
 }
 
+export interface Payment {
+  orderId: string;
+  inr: number;
+  usd: number;
+  status: "PENDING" | "COMPLETED" | "FAILED";
+  createdAt: string;
+}
+
 export interface Fill {
   id: number;
   orderId: number;

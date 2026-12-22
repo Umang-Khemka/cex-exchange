@@ -174,7 +174,8 @@ model Payment {
   userId            Int
   razorpayOrderId   String        @unique
   razorpayPaymentId String?       @unique
-  amount            Decimal       @db.Decimal(20, 8)
+  amount            Decimal       @db.Decimal(20, 8) // paid, in `currency`
+  credit            Decimal       @db.Decimal(20, 8) // added to the balance, in `asset`
   currency          String        @default("INR")
   status            PaymentStatus @default(PENDING)
   asset             String        @default("USD")

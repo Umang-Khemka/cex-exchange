@@ -7,6 +7,7 @@ import { OrderBook } from "../components/OrderBook";
 import { OrderTicket } from "../components/OrderTicket";
 import { ResizeHandle } from "../components/ResizeHandle";
 import { SymbolSearch } from "../components/SymbolSearch";
+import { TestFundsDialog } from "../components/TestFundsDialog";
 import { TopBar } from "../components/TopBar";
 import { Watchlist } from "../components/Watchlist";
 import { formatPrice } from "../lib/format";
@@ -130,6 +131,7 @@ function Overlays() {
     <>
       {dialog?.name === "search" && <SymbolSearch initial={dialog.note} />}
       {dialog?.name === "deposit" && <DepositDialog />}
+      {dialog?.name === "testFunds" && <TestFundsDialog />}
       <div role="status" className="pointer-events-none fixed bottom-16 left-4 z-50 lg:bottom-4">
         {toast && (
           <p className={`rounded-md border border-line bg-raised px-4 py-3 ${toast.tone === "error" ? "text-down" : ""}`}>
