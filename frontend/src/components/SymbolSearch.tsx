@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Search } from "lucide-react";
-import { formatPrice } from "../lib/format";
+import { formatPercent, formatPrice } from "../lib/format";
+import type { Ticker } from "../types";
 import { useMarketStore } from "../store/marketStore";
 import { useUiStore } from "../store/uiStore";
 import { CoinBadge } from "./CoinBadge";
@@ -59,6 +60,7 @@ export function SymbolSearch({ initial = "" }: { initial?: string }) {
               <span className="w-24 font-medium">{m.baseAsset}/{m.quoteAsset}</span>
               <span className="flex-1 text-dim">{m.name}</span>
               <span>{formatPrice(tickers[m.symbol]?.lastPrice)}</span>
+              <Change ticker={tickers[m.symbol]} />
             </button>
           </li>
         ))}
@@ -66,4 +68,11 @@ export function SymbolSearch({ initial = "" }: { initial?: string }) {
       </ul>
     </Dialog>
   );
+}
+
+function Change({ ticker }: { ticker?: Ticker }) {
+  if (!ticker?.lastPrice) return <span className="w-16 text-right text-dim">–</span>;
+  const { change24h } = ticker;
+  const tone = change24h > 0 ? "text-up" : change24h < 0 ? "text-down" : "text-dim";
+  return <span className={`w-16 text-right ${tone}`}>{formatPercent(change24h)}</span>;
 }

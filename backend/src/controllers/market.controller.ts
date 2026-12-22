@@ -1,12 +1,15 @@
 import { Request, Response } from "express";
 import { prisma } from "../lib/db.js";
 import { store  } from "../lib/store.js";
+import { getTicker as readTicker } from "../lib/ticker.js";
+import { simulationEnabled } from "../simulation/index.js";
 
 // GET /api/markets
 export const getMarkets = async (_req: Request, res: Response) => {
   try {
     const markets = await prisma.market.findMany();
-    res.status(200).json(markets);
+    const simulated = simulationEnabled(); // shown to users, so invented prices are never mistaken for real ones
+    res.status(200).json(markets.map((m) => ({ ...m, simulated })));
   } catch (error: any) {
     console.log("Error in getMarkets controller", error.message);
     res.status(500).json({ message: "Internal Server Error" });
@@ -49,32 +52,7 @@ export const getCandles = async (req: Request, res: Response) => {
 // GET /api/markets/:symbol/ticker
 export const getTicker = async (req: Request, res: Response) => {
   try {
-    const symbol = req.params.symbol as string;
-    const ob         = store.getOrderbook(symbol);
-
-    const yesterday  = new Date(Date.now() - 24 * 60 * 60 * 1000);
-    const candles24h = await prisma.candle.findMany({
-      where:   { market: symbol, interval: "ONE_HOUR", timestamp: { gte: yesterday } },
-      orderBy: { timestamp: "asc" },
-    });
-
-    const volume24h = candles24h.reduce((sum, c) => sum + Number(c.volume), 0);
-    const open24h   = Number(candles24h[0]?.open ?? 0);
-    const high24h   = Math.max(...candles24h.map((c) => Number(c.high)));
-    const low24h    = Math.min(...candles24h.map((c) => Number(c.low)));
-    const lastPrice = ob.lastTradedPrice ?? 0;
-
-    res.status(200).json({
-      symbol,
-      lastPrice,
-      bestBid:   ob.bids[0]?.price ?? null,
-      bestAsk:   ob.asks[0]?.price ?? null,
-      volume24h,
-      open24h,
-      high24h,
-      low24h,
-      change24h: open24h ? ((lastPrice - open24h) / open24h) * 100 : 0,
-    });
+    res.status(200).json(await readTicker(req.params.symbol as string));
   } catch (error: any) {
     console.log("Error in getTicker controller", error.message);
     res.status(500).json({ message: "Internal Server Error" });

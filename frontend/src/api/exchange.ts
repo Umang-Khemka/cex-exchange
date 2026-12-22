@@ -6,20 +6,22 @@ import type { Balance, Bar, Fill, Market, Order, Orderbook, OrderSide, OrderType
 // Prisma sends Decimal columns as strings, so numbers are converted here once.
 type Raw<T> = { [K in keyof T]: T[K] extends number ? number | string : T[K] };
 
+// The backend sends 0 for a market that never traded.
+export const toTicker = (data: Ticker): Ticker => ({ ...data, lastPrice: data.lastPrice || null });
+
 export const exchange = {
   markets: () => http.get<Market[]>("/markets").then((r) => r.data),
 
   ticker: async (symbol: string): Promise<Ticker> => {
     const { data } = await http.get<Ticker>(`/markets/${symbol}/ticker`);
-    return { ...data, lastPrice: data.lastPrice || null };
+    return toTicker(data);
   },
 
   orderbook: (symbol: string) =>
     http.get<Orderbook>(`/markets/${symbol}/orderbook`).then((r) => r.data),
 
-  candles: async (symbol: string, interval: Interval): Promise<Bar[]> => {
+  candles: async (symbol: string, interval: Interval, limit = 500): Promise<Bar[]> => {
     const { key, ms } = INTERVALS[interval];
-    const limit = 500;
     const { data } = await http.get<(Raw<Omit<Bar, "time">> & { timestamp: string })[]>(
       `/markets/${symbol}/candles`,
       { params: { interval: key, limit, from: new Date(Date.now() - limit * ms).toISOString() } },

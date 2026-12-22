@@ -15,6 +15,7 @@ export interface Market {
   symbol: string; // "sol"
   baseAsset: string;
   quoteAsset: string;
+  simulated: boolean; // practice traders set the prices
 }
 
 export interface Ticker {
@@ -61,6 +62,11 @@ export interface Balance {
 export interface Position {
   usd: number;
   qty: number;
+  /** Bought coins still held, and what they cost with fees. */
+  bought: number;
+  cost: number;
+  /** Profit from bought coins that were sold. */
+  booked: number;
 }
 
 export interface Order {

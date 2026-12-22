@@ -22,13 +22,19 @@ export function OrderBook({ market }: { market: Market }) {
         <button role="tab" aria-selected={tab === "book"} className="tab" onClick={() => setTab("book")}>Order book</button>
         <button role="tab" aria-selected={tab === "trades"} className="tab" onClick={() => setTab("trades")}>Trades</button>
       </div>
-      <div className="flex shrink-0 px-4 py-1.5 text-dim">
-        <span className="flex-1">Price ({market.quoteAsset})</span>
-        <span className="w-20 text-right">{market.baseAsset}</span>
-        <span className="w-20 text-right">{tab === "book" ? "Total" : "Time"}</span>
-      </div>
+      <Head market={market} last={tab === "book" ? "Total" : "Time"} />
       {tab === "book" ? <Book market={market} /> : <Trades />}
     </section>
+  );
+}
+
+function Head({ market, last }: { market: Market; last: string }) {
+  return (
+    <div className="flex shrink-0 px-4 py-1.5 text-dim">
+      <span className="flex-1">Price ({market.quoteAsset})</span>
+      <span className="w-20 text-right">{market.baseAsset}</span>
+      <span className="w-20 text-right">{last}</span>
+    </div>
   );
 }
 
@@ -87,12 +93,12 @@ function Book({ market }: { market: Market }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {/* column-reverse keeps the best ask next to the spread when space is short */}
-      <div className="flex min-h-0 flex-1 flex-col-reverse overflow-y-auto">{asks.map((l) => row(l, "down"))}</div>
-      <div className="flex shrink-0 items-baseline justify-between px-4 py-1.5">
-        <span className="text-[17px] font-semibold">{formatPrice(book.lastTradedPrice)}</span>
+      <div className="flex min-h-0 flex-1 flex-col-reverse overflow-y-auto [scrollbar-width:none]">{asks.map((l) => row(l, "down"))}</div>
+      <div className="flex shrink-0 items-baseline justify-between px-4 py-2">
+        <span className="text-xl font-semibold tracking-tight">{formatPrice(book.lastTradedPrice)}</span>
         <span className="text-dim">{spread != null ? `Spread ${formatPrice(spread)}` : asks.length ? "No buyers yet" : "No sellers yet"}</span>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto">{bids.map((l) => row(l, "up"))}</div>
+      <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-width:none]">{bids.map((l) => row(l, "up"))}</div>
     </div>
   );
 }
