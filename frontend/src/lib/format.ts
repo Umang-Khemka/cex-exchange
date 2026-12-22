@@ -30,6 +30,20 @@ export function formatDateTime(value: string): string {
   });
 }
 
+export function formatTime(value: string): string {
+  return new Date(value).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+}
+
+/** "Today", "Yesterday", or the date. */
+export function dayOf(value: string): string {
+  const date = new Date(value);
+  const today = new Date();
+  const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+  if (date.toDateString() === today.toDateString()) return "Today";
+  if (date.toDateString() === yesterday.toDateString()) return "Yesterday";
+  return date.toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" });
+}
+
 /** Rounds down so a computed amount never exceeds what the user has. */
 export function floorTo(value: number, digits: number): number {
   const factor = 10 ** digits;
