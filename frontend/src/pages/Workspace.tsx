@@ -2,26 +2,16 @@ import { useEffect } from "react";
 import { Navigate, useParams } from "react-router-dom";
 import { AccountPanel } from "../components/AccountPanel";
 import { Chart } from "../components/Chart";
-import { DepositDialog } from "../components/DepositDialog";
 import { OrderBook } from "../components/OrderBook";
 import { OrderTicket } from "../components/OrderTicket";
 import { ResizeHandle } from "../components/ResizeHandle";
-import { SymbolSearch } from "../components/SymbolSearch";
-import { TestFundsDialog } from "../components/TestFundsDialog";
-import { TopBar } from "../components/TopBar";
+import { Shell } from "../components/Shell";
 import { Watchlist } from "../components/Watchlist";
 import { formatPrice } from "../lib/format";
 import { useAuthLink } from "../lib/useAuthLink";
 import { useAuthStore } from "../store/authStore";
 import { useMarketStore } from "../store/marketStore";
 import { useUiStore, type MobileView } from "../store/uiStore";
-
-const MOBILE_VIEWS: [MobileView, string][] = [
-  ["chart", "Chart"],
-  ["trade", "Trade"],
-  ["book", "Book"],
-  ["account", "Account"],
-];
 
 export function Workspace() {
   const { symbol } = useParams();
@@ -32,7 +22,7 @@ export function Workspace() {
   const open = useMarketStore((s) => s.open);
   const lastPrice = useMarketStore((s) => (symbol ? s.tickers[symbol]?.lastPrice : null));
   const market = markets.find((m) => m.symbol === symbol);
-  const { interval, set, openDialog, mobileView } = ui;
+  const { interval, set, openDialog, mobileView, editDraft } = ui;
 
   useEffect(() => {
     if (!market) return;
@@ -69,23 +59,36 @@ export function Workspace() {
   const on = (...views: MobileView[]) => (views.includes(mobileView) ? "" : "max-lg:hidden");
 
   return (
-    <div className="flex h-dvh flex-col">
-      <TopBar market={market} />
+    <Shell market={market}>
 
-      <main className="flex min-h-0 flex-1 p-1 max-lg:flex-col max-lg:gap-1">
-        <div className={`flex min-h-0 min-w-0 flex-1 flex-col ${on("chart", "account")}`}>
+      <main className="flex min-h-0 min-w-0 flex-1 max-lg:flex-col">
+        <div className={`flex min-h-0 min-w-0 flex-1 flex-col ${on("chart")}`}>
           <div className={`min-h-0 flex-1 ${on("chart")}`}><Chart market={market} /></div>
+          <div className={`grid shrink-0 grid-cols-2 gap-1.5 pt-1.5 lg:hidden ${on("chart")}`}>
+            {(["BUY", "SELL"] as const).map((side) => (
+              <button
+                key={side}
+                onClick={() => {
+                  editDraft(market.symbol, { side });
+                  set({ mobileView: "trade" });
+                }}
+                className={`btn h-12 text-[15px] font-semibold text-base-dark ${side === "BUY" ? "bg-up" : "bg-down"}`}
+              >
+                {side === "BUY" ? "Buy" : "Sell"}
+              </button>
+            ))}
+          </div>
           {ui.accountOpen ? (
             <ResizeHandle
               axis="y" label="Resize account panel" value={ui.accountHeight} initial={220} min={120} max={480}
               onChange={(accountHeight) => set({ accountHeight })}
             />
           ) : (
-            <div className="h-1 shrink-0 max-lg:hidden" />
+            <div className="h-1.5 shrink-0 max-lg:hidden" />
           )}
           <div
-            className={`shrink-0 max-lg:h-auto! max-lg:min-h-0 max-lg:flex-1 ${on("account")}`}
-            style={{ height: ui.accountOpen ? ui.accountHeight : 36 }}
+            className="shrink-0 max-lg:hidden"
+            style={{ height: ui.accountOpen ? ui.accountHeight : 48 }}
           >
             <AccountPanel />
           </div>
@@ -99,7 +102,7 @@ export function Workspace() {
         )}
         <aside
           aria-label="Trading"
-          className={`flex min-h-0 shrink-0 flex-col gap-1 overflow-y-auto max-lg:w-auto! max-lg:flex-1 ${on("trade", "book")} ${ui.sideOpen ? "" : "lg:hidden"}`}
+          className={`flex min-h-0 shrink-0 flex-col gap-1.5 overflow-y-auto max-lg:w-auto! max-lg:flex-1 ${on("trade", "book")} ${ui.sideOpen ? "" : "lg:hidden"}`}
           style={{ width: ui.sideWidth }}
         >
           <div className={`shrink-0 ${on("book")}`}><Watchlist current={market.symbol} /></div>
@@ -107,38 +110,6 @@ export function Workspace() {
           <div className={`shrink-0 ${on("trade")}`}><OrderTicket key={market.symbol} market={market} /></div>
         </aside>
       </main>
-
-      <nav aria-label="View" className="grid shrink-0 grid-cols-4 bg-panel pb-[env(safe-area-inset-bottom)] lg:hidden">
-        {MOBILE_VIEWS.map(([id, label]) => (
-          <button
-            key={id} aria-pressed={mobileView === id} onClick={() => set({ mobileView: id })}
-            className="h-12 font-medium text-dim aria-pressed:text-ink"
-          >
-            {label}
-          </button>
-        ))}
-      </nav>
-
-      <Overlays />
-    </div>
-  );
-}
-
-function Overlays() {
-  const dialog = useUiStore((s) => s.dialog);
-  const toast = useUiStore((s) => s.toast);
-  return (
-    <>
-      {dialog?.name === "search" && <SymbolSearch initial={dialog.note} />}
-      {dialog?.name === "deposit" && <DepositDialog />}
-      {dialog?.name === "testFunds" && <TestFundsDialog />}
-      <div role="status" className="pointer-events-none fixed bottom-16 left-4 z-50 lg:bottom-4">
-        {toast && (
-          <p className={`rounded-md border border-line bg-raised px-4 py-3 ${toast.tone === "error" ? "text-down" : ""}`}>
-            {toast.text}
-          </p>
-        )}
-      </div>
-    </>
+    </Shell>
   );
 }

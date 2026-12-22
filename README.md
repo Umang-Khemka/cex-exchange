@@ -241,7 +241,9 @@ npm run dev
 | GET    | `/api/payments/history`          | Deposit history                      |
 | POST   | `/api/payments/webhook`          | Called by Razorpay                   |
 
-Needs `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` in `backend/.env`. Live keys are refused unless `NODE_ENV=production`. The webhook also needs `WEBHOOK_SECRET`. The USD/INR rate is a daily reference rate from Frankfurter, with [ExchangeRate-API](https://www.exchangerate-api.com) as a backup.
+Needs `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` in `backend/.env`. Live keys are refused unless `NODE_ENV=production`. Only one account can add free test funds: the seeded `umang@example.com`, or whichever email `TEST_FUNDS_EMAIL` names. In production it is off unless that is set.
+
+The webhook also needs `WEBHOOK_SECRET`. The USD/INR rate is a daily reference rate from Frankfurter, with [ExchangeRate-API](https://www.exchangerate-api.com) as a backup.
 
 ### Markets
 

@@ -5,7 +5,7 @@ import type { OrderSide, OrderType } from "../types";
 
 export type ChartStyle = "candles" | "line" | "area";
 export type AccountTab = "open" | "history" | "fills" | "balances" | "deposits";
-export type MobileView = "chart" | "trade" | "book" | "account";
+export type MobileView = "chart" | "trade" | "book";
 export type DialogName = "search" | "deposit" | "testFunds";
 
 export interface TicketDraft {

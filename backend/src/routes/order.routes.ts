@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { placeOrder, cancelOrder, getOrders, getFills, getBalance,deposit } from "../controllers/order.controller.js";
+import { placeOrder, cancelOrder, getOrders, getFills, getBalance, getPositions, deposit } from "../controllers/order.controller.js";
 import { authenticate } from "../middlewares/auth.js";
 import { orderLimiter } from "../middlewares/rateLimiter.js";
 
@@ -12,6 +12,7 @@ router.delete("/:id",     orderLimiter, cancelOrder);
 router.get   ("/",        getOrders);
 router.get   ("/fills",   getFills);
 router.get   ("/balance", getBalance);
+router.get   ("/positions", getPositions);
 router.post  ("/deposit", deposit);
 
 export default router;

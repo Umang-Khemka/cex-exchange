@@ -3,16 +3,24 @@ import {
   AreaSeries, CandlestickSeries, ColorType, createChart, CrosshairMode, HistogramSeries, LineSeries, LineStyle,
   type IChartApi, type ISeriesApi, type UTCTimestamp,
 } from "lightweight-charts";
+import { AreaChart, CandlestickChart, LineChart } from "lucide-react";
 import { formatPercent, formatPrice, formatQty, priceDecimals } from "../lib/format";
-import { isOpen, useAccountStore } from "../store/accountStore";
+import { INTERVAL_NAMES } from "../lib/intervals";
+import { useAccountStore } from "../store/accountStore";
 import { useMarketStore } from "../store/marketStore";
-import { useUiStore } from "../store/uiStore";
+import { useDraft, useUiStore } from "../store/uiStore";
 import type { Bar, Market } from "../types";
 
-const UP = "#22ab94";
-const DOWN = "#f0525f";
+const STYLES = [
+  { id: "candles", label: "Candles", icon: CandlestickChart },
+  { id: "line", label: "Line", icon: LineChart },
+  { id: "area", label: "Area", icon: AreaChart },
+] as const;
+
+const UP = "#2bb89b";
+const DOWN = "#f25c69";
 const ACCENT = "#4c82fb";
-const GRID = "#1c1e22";
+const GRID = "#1b1e23";
 const DIM = "#9297a0";
 
 // The library draws times as UTC, so shift them to show the user's local time.
@@ -31,7 +39,9 @@ export function Chart({ market }: { market: Market }) {
   const style = useUiStore((s) => s.chartStyle);
   const interval = useUiStore((s) => s.interval);
   const stored = useMarketStore((s) => s.chart);
-  const orders = useAccountStore((s) => s.orders);
+  const setUi = useUiStore((s) => s.set);
+  const draft = useDraft(market.symbol);
+  const orders = useAccountStore((s) => s.openOrders);
   const [hovered, setHovered] = useState<number | null>(null);
 
   const key = `${market.symbol}:${interval}`;
@@ -41,7 +51,7 @@ export function Chart({ market }: { market: Market }) {
     const chart = createChart(container.current!, {
       autoSize: true,
       layout: {
-        background: { type: ColorType.Solid, color: "#131417" },
+        background: { type: ColorType.Solid, color: "#14161a" },
         textColor: DIM,
         fontFamily: "Inter, system-ui, sans-serif",
         fontSize: 12,
@@ -52,8 +62,8 @@ export function Chart({ market }: { market: Market }) {
         vertLine: { color: "#5b606a", labelBackgroundColor: "#33373e" },
         horzLine: { color: "#5b606a", labelBackgroundColor: "#33373e" },
       },
-      rightPriceScale: { borderColor: "#292c31", scaleMargins: { top: 0.14, bottom: 0.2 } },
-      timeScale: { borderColor: "#292c31", timeVisible: true, rightOffset: 8 },
+      rightPriceScale: { borderVisible: false, scaleMargins: { top: 0.14, bottom: 0.2 } },
+      timeScale: { borderVisible: false, timeVisible: true, rightOffset: 8 },
     });
 
     const price =
@@ -113,7 +123,7 @@ export function Chart({ market }: { market: Market }) {
     const series = api.current?.price;
     if (!series) return;
     const lines = orders
-      .filter((o) => o.market === market.symbol && isOpen(o))
+      .filter((o) => o.market === market.symbol)
       .map((o) =>
         series.createPriceLine({
           price: o.price,
@@ -129,23 +139,57 @@ export function Chart({ market }: { market: Market }) {
     };
   }, [orders, market.symbol, style]);
 
+  // Preview the order being typed, so the price can be judged against the chart.
+  const previewPrice = draft.type === "LIMIT" ? Number(draft.price) || 0 : 0;
+  const previewQty = Number(draft.qty) || 0;
+  useEffect(() => {
+    const series = api.current?.price;
+    if (!series || previewPrice <= 0) return;
+    const line = series.createPriceLine({
+      price: previewPrice, color: ACCENT, lineWidth: 1, lineStyle: LineStyle.Dotted, axisLabelVisible: true,
+      title: `${draft.side === "BUY" ? "Buy" : "Sell"}${previewQty ? ` ${formatQty(previewQty)}` : ""} (not placed)`,
+    });
+    return () => {
+      if (api.current?.price === series) series.removePriceLine(line);
+    };
+  }, [previewPrice, previewQty, draft.side, style]);
+
   const bar = data?.bars.find((b) => chartTime(b.time) === hovered) ?? data?.bars.at(-1);
 
   return (
-    <section aria-label={`${market.name} chart`} className="panel relative h-full min-h-0">
-      <div ref={container} className="absolute inset-0" />
-      <div className="pointer-events-none absolute top-3 left-3 z-10 flex flex-col items-start gap-1.5">
-        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 pr-20">
-          <h1 className="text-[15px] font-semibold">
-            {market.name} <span className="font-normal text-dim">{interval}</span>
-          </h1>
-          {bar && <Readout bar={bar} />}
+    <section aria-label={`${market.name} chart`} className="panel flex h-full min-h-0 flex-col">
+      <div className="flex h-12 shrink-0 items-center justify-between gap-2 px-2.5">
+        <div role="group" aria-label="Interval" className="flex">
+          {INTERVAL_NAMES.map((name) => (
+            <button
+              key={name} aria-pressed={interval === name} onClick={() => setUi({ interval: name })}
+              className="tab max-sm:px-2.5"
+            >
+              {name}
+            </button>
+          ))}
         </div>
-        {data?.sample && (
-          <p className="rounded bg-raised px-2 py-1 text-ink">
-            Sample data. {market.baseAsset} has no trades yet.
-          </p>
-        )}
+        <div role="group" aria-label="Chart style" className="flex">
+          {STYLES.map(({ id, label, icon: Icon }) => (
+            <button
+              key={id} aria-pressed={style === id} aria-label={label} title={label}
+              onClick={() => setUi({ chartStyle: id })} className="tab px-2 max-sm:px-1.5"
+            >
+              <Icon size={18} />
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="relative min-h-0 flex-1">
+        <div ref={container} className="absolute inset-0" />
+        <div className="pointer-events-none absolute top-1 left-4 z-10 flex flex-col items-start gap-1.5 pr-20">
+          {bar && <Readout bar={bar} />}
+          {data?.sample && (
+            <p className="rounded-sm bg-raised px-2.5 py-1 text-ink">
+              Sample data. {market.baseAsset} has no trades yet.
+            </p>
+          )}
+        </div>
       </div>
     </section>
   );

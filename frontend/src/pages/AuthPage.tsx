@@ -45,7 +45,7 @@ export function AuthPage({ mode }: { mode: "login" | "register" }) {
     <div className="grid h-dvh overflow-y-auto bg-panel lg:grid-cols-[minmax(440px,2fr)_3fr]">
       <div className="flex min-h-full flex-col px-6 py-5 sm:px-10">
         <Link to={back} className="btn btn-ghost -ml-3 self-start text-dim hover:text-ink">
-          <ArrowLeft size={16} /> Back to chart
+          <ArrowLeft size={16} /> {back.startsWith("/trade") || back === "/" ? "Back to chart" : "Back"}
         </Link>
 
         <main className="m-auto w-full max-w-[360px] py-10">
@@ -127,8 +127,8 @@ const y = (price: number) => 6 + ((HIGH - price) / (HIGH - LOW)) * 88;
 /** Decoration only: oversized candles with no prices, so it can't be read as market data. */
 function CandleBackdrop() {
   return (
-    <div aria-hidden="true" className="sticky top-0 h-dvh bg-base max-lg:hidden">
-      <svg viewBox={`0 0 ${BARS.length * 4} 100`} preserveAspectRatio="none" className="h-full w-full">
+    <div aria-hidden="true" className="sticky top-0 h-dvh py-3 pr-3 max-lg:hidden">
+      <svg viewBox={`0 0 ${BARS.length * 4} 100`} preserveAspectRatio="none" className="h-full w-full rounded-xl bg-base">
         {BARS.map((b, i) => (
           <g key={b.time} className={b.close >= b.open ? "fill-up" : "fill-down"}>
             <rect x={i * 4 + 1.9} width={0.2} y={y(b.high)} height={y(b.low) - y(b.high)} />

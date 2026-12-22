@@ -31,7 +31,7 @@ export function TestFundsDialog() {
 
   return (
     <Dialog title="Add test funds" onClose={closeDialog}>
-      <form onSubmit={submit} className="flex flex-col gap-4 px-5 pt-3 pb-5">
+      <form onSubmit={submit} className="flex flex-col gap-4 px-6 pt-3 pb-6">
         <p className="text-dim">Credited straight away. No real money is involved.</p>
         <label className="flex flex-col gap-1.5">
           Asset
@@ -48,7 +48,7 @@ export function TestFundsDialog() {
           </span>
         </label>
         {error && <p role="alert" className="text-down">{error}</p>}
-        <button type="submit" disabled={busy} className="btn btn-solid h-10">Add funds</button>
+        <button type="submit" disabled={busy} className="btn btn-solid h-11">Add funds</button>
       </form>
     </Dialog>
   );

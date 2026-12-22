@@ -1,6 +1,7 @@
 import { Request, Response } from "express";
 import { razorpay } from "../lib/razorpay.js";
 import { prisma } from "../lib/db.js";
+import { historyLimit } from "../lib/historyLimit.js";
 import { getInrPerUsd } from "../lib/fxRate.js";
 import { creditPayment, hasValidSignature, MAX_INR, MIN_INR, toUsd } from "../lib/payments.js";
 
@@ -144,13 +145,13 @@ export const webhook = async (req: Request, res: Response) => {
   }
 };
 
-// GET /api/payments/history
+// GET /api/payments/history?limit=50
 export const getPaymentHistory = async (req: Request, res: Response) => {
   try {
     const payments = await prisma.payment.findMany({
       where:   { userId: req.user!.id },
       orderBy: { createdAt: "desc" },
-      take:    50,
+      take:    historyLimit(req.query.limit),
     });
     res.status(200).json(
       payments.map((p) => ({

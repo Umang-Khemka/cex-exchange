@@ -30,7 +30,7 @@ interface PaymentResult {
 
 export const paymentsApi = {
   config: () => http.get<PaymentConfig>("/payments/config").then((r) => r.data),
-  history: () => http.get<Payment[]>("/payments/history").then((r) => r.data),
+  history: (limit: number) => http.get<Payment[]>("/payments/history", { params: { limit } }).then((r) => r.data),
   createOrder: (amount: number) =>
     http.post<CheckoutOrder>("/payments/create-order", { amount }).then((r) => r.data),
   verify: (result: CheckoutResult) => http.post<PaymentResult>("/payments/verify", result).then((r) => r.data),

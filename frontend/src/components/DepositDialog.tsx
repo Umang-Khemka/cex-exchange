@@ -60,7 +60,7 @@ export function DepositDialog() {
 
   return (
     <Dialog title="Deposit" onClose={closeDialog}>
-      <form onSubmit={submit} className="flex flex-col gap-4 px-5 pt-3 pb-5">
+      <form onSubmit={submit} className="flex flex-col gap-4 px-6 pt-3 pb-6">
         {config?.testMode && <p className="text-dim">Razorpay test mode. No real money is charged.</p>}
         <label className="flex flex-col gap-1.5">
           Amount
@@ -86,7 +86,7 @@ export function DepositDialog() {
           <p className="text-down">The exchange rate isn't available right now. Try again soon.</p>
         )}
         {error && <p role="alert" className="text-down">{error}</p>}
-        <button type="submit" disabled={busy || !config?.enabled || !rate} className="btn btn-solid h-10">
+        <button type="submit" disabled={busy || !config?.enabled || !rate} className="btn btn-solid h-11">
           Continue to payment
         </button>
       </form>

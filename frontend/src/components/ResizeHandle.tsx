@@ -42,8 +42,8 @@ export function ResizeHandle({ axis, value, min, max, initial, label, onChange }
       onPointerDown={startDrag}
       onDoubleClick={() => onChange(initial)}
       onKeyDown={nudge}
-      className={`shrink-0 touch-none rounded transition-colors hover:bg-accent active:bg-accent max-lg:hidden ${
-        axis === "x" ? "w-1 cursor-col-resize" : "h-1 cursor-row-resize"
+      className={`shrink-0 touch-none rounded-sm transition-colors hover:bg-accent active:bg-accent max-lg:hidden ${
+        axis === "x" ? "mx-px w-1 cursor-col-resize" : "my-px h-1 cursor-row-resize"
       }`}
     />
   );
