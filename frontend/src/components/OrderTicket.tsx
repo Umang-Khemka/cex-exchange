@@ -12,7 +12,7 @@ import type { Market } from "../types";
 
 export function OrderTicket({ market }: { market: Market }) {
   const { symbol, baseAsset, quoteAsset } = market;
-  const { side, price, qty } = useDraft(symbol);
+  const { side, type, price, qty } = useDraft(symbol);
   const { editDraft, notify } = useUiStore();
   const navigate = useNavigate();
   const authLink = useAuthLink();
@@ -25,10 +25,11 @@ export function OrderTicket({ market }: { market: Market }) {
   const buying = side === "BUY";
   const unit = buying ? quoteAsset : baseAsset;
   const available = balances[unit]?.available ?? 0;
-  const priceValue = Number(price) || 0;
-  const qtyValue = Number(qty) || 0;
-  const total = priceValue * qtyValue;
   const bestPrice = (buying ? book?.asks[0] : book?.bids[0])?.price ?? book?.lastTradedPrice;
+  const isMarket = type === "MARKET";
+  const qtyValue = Number(qty) || 0;
+  const priceValue = isMarket ? (bestPrice ?? 0) : Number(price) || 0;
+  const total = priceValue * qtyValue;
 
   const edit = (patch: Parameters<typeof editDraft>[1]) => {
     setError(null);
@@ -46,15 +47,26 @@ export function OrderTicket({ market }: { market: Market }) {
       const { to, state } = authLink("login", "Log in to place your order. Your price and amount are saved.");
       return navigate(to, { state });
     }
-    if (priceValue <= 0) return setError("Enter a price.");
+    if (!isMarket && priceValue <= 0) return setError("Enter a price.");
     if (qtyValue <= 0) return setError("Enter an amount.");
-    if ((buying ? total : qtyValue) > available) return setError(`Not enough ${unit}. You have ${formatQty(available)}.`);
+    // For a market buy the server checks the real cost, which can span several prices.
+    if (!(isMarket && buying) && (buying ? total : qtyValue) > available) return setError(`Not enough ${unit}. You have ${formatQty(available)}.`);
 
     setBusy(true);
     try {
-      const result = await exchange.placeLimitOrder({ market: symbol, side, price: priceValue, qty: qtyValue });
-      const what = `${buying ? "Buy" : "Sell"} ${formatQty(qtyValue)} ${baseAsset} at ${formatPrice(priceValue)}`;
-      notify(result.remainingQty === 0 ? `Filled: ${what}` : `Order placed: ${what}`);
+      const result = await exchange.placeOrder({
+        market: symbol, side, type, qty: qtyValue, ...(isMarket ? {} : { price: priceValue }),
+      });
+      const verb = buying ? "Bought" : "Sold";
+      const size = `${formatQty(qtyValue)} ${baseAsset}`;
+      if (isMarket) {
+        const cut = result.remainingQty > 0 ? `. No more ${buying ? "sellers" : "buyers"}, so the rest was cancelled` : "";
+        notify(`${verb} ${formatQty(result.filledQty)} ${baseAsset} at ${formatPrice(result.price)} on average${cut}`);
+      } else if (result.remainingQty === 0) {
+        notify(`${verb} ${size}`);
+      } else {
+        notify(`Order placed: ${buying ? "Buy" : "Sell"} ${size} at ${formatPrice(result.price)}`);
+      }
       edit({ qty: "" });
       useAccountStore.getState().refreshSoon();
     } catch (err) {
@@ -81,7 +93,18 @@ export function OrderTicket({ market }: { market: Market }) {
         </button>
       </div>
 
-      <div>
+      <div role="group" aria-label="Order type" className="-my-1 flex gap-4">
+        {(["LIMIT", "MARKET"] as const).map((t) => (
+          <button
+            key={t} type="button" aria-pressed={type === t} onClick={() => edit({ type: t })}
+            className="py-1 font-medium text-dim hover:text-ink aria-pressed:text-ink aria-pressed:underline aria-pressed:decoration-2 aria-pressed:underline-offset-6"
+          >
+            {t === "LIMIT" ? "Limit" : "Market"}
+          </button>
+        ))}
+      </div>
+
+      {!isMarket && <div>
         <div className="mb-1.5 flex justify-between">
           <label htmlFor="ticket-price">Limit price</label>
           {bestPrice != null && (
@@ -97,7 +120,7 @@ export function OrderTicket({ market }: { market: Market }) {
           />
           <span className="text-dim">{quoteAsset}</span>
         </div>
-      </div>
+      </div>}
 
       <div>
         <label htmlFor="ticket-qty" className="mb-1.5 block">Amount</label>
@@ -124,7 +147,7 @@ export function OrderTicket({ market }: { market: Market }) {
       </div>
 
       <dl className="grid grid-cols-[1fr_auto] gap-y-1 [&>dd]:text-right">
-        <dt className="text-dim">Total</dt>
+        <dt className="text-dim">{isMarket ? "Estimated total" : "Total"}</dt>
         <dd>{formatMoney(total)} {quoteAsset}</dd>
         {signedIn && (
           <>

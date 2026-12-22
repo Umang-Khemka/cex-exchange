@@ -1,268 +1,154 @@
-import { prisma } from "./db.js";
-import { store } from "./store.js";
-import { dbQueue } from "./queue.js";
-import { wsManager } from "./websocket.js";
-import type {
-  OrderSide,
-  OrderType,
-  TradeResult,
-  MatchedFill,
-  OrderStatus,
-} from "../types/index.js";
-import { calculateFee, getFeeAsset } from "./fee.js";
+import { store as liveStore, type InMemoryStore } from "./store.js";
+import { calculateFee } from "./fee.js";
+import { add, mulCeil, mulFloor, sub } from "./money.js";
+import type { BalanceChange, NewOrder, OrderbookLevel, OrderResult, OrderStatus } from "../types/index.js";
 
-export class MatchingEngine {
-  static async processOrder(params: {
-    orderId: number;
-    userId: number;
-    market: string;
-    baseAsset: string;
-    quoteAsset: string;
-    price: number;
-    qty: number;
-    type: OrderType;
-    side: OrderSide;
-  }): Promise<TradeResult> {
-    const {
-      orderId,
-      userId,
-      market,
-      baseAsset,
-      quoteAsset,
-      price,
-      qty,
-      type,
-      side,
-    } = params;
+/** The order can't be accepted. The message is safe to show to the user. */
+export class OrderRejected extends Error {}
 
-    const ob = store.getOrderbook(market);
-    const fills: MatchedFill[] = [];
-    let filledQty = 0;
-    let remainingQty = qty;
-    const opposingSide = side === "BUY" ? ob.asks : ob.bids;
+/** Applies balance changes to memory and collects the totals for the database. */
+class Ledger {
+  private changes = new Map<string, BalanceChange>();
 
-    // collect everything that needs to go to DB
-    const makerUpdates: any[] = [];
-    const balanceChanges: any[] = [];
-    const candleUpdates: any[] = [];
-    const dbFills: any[] = [];
+  constructor(private store: InMemoryStore) {}
 
-    // ── Matching loop ──────────────────────────────────
-    let i = 0;
-    while (remainingQty > 0 && i < opposingSide.length) {
-      const best = opposingSide[i];
-
-      // skip own orders — don't self trade
-      if (best.userId === userId) {
-        i++;
-        continue;
-      }
-
-      // limit order price check
-      if (type === "LIMIT") {
-        if (side === "BUY" && best.price > price) break;
-        if (side === "SELL" && best.price < price) break;
-      }
-
-      const fillQty = Math.min(remainingQty, best.qty);
-      const fillPrice = best.price;
-
-      // collect fill
-      fills.push({
-        price: fillPrice,
-        qty: fillQty,
-        makerOrderId: best.orderId,
-        makerUserId: best.userId,
-        takerOrderId: orderId,
-        takerUserId: userId,
-      });
-
-      // update quantities
-      best.qty -= fillQty;
-      remainingQty -= fillQty;
-      filledQty += fillQty;
-
-      // update last traded price in RAM
-      store.setLastTradedPrice(market, fillPrice);
-
-      // settle balances in RAM immediately
-      const buyerUserId = side === "BUY" ? userId : best.userId;
-      const sellerUserId = side === "BUY" ? best.userId : userId;
-
-      const makerSide = side === "BUY" ? ("SELL" as const) : ("BUY" as const);
-      const takerFee = calculateFee(fillQty, fillPrice, "TAKER");
-      const makerFee = calculateFee(fillQty, fillPrice, "MAKER");
-      const takerFeeAsset = getFeeAsset(side, "TAKER", baseAsset, quoteAsset);
-      const makerFeeAsset = getFeeAsset(
-        makerSide,
-        "MAKER",
-        baseAsset,
-        quoteAsset,
-      );
-
-      store.settleTrade(
-        buyerUserId,
-        sellerUserId,
-        baseAsset,
-        quoteAsset,
-        fillQty,
-        fillPrice,
-      );
-
-      const buyerBalance = store.getBalance(buyerUserId, takerFeeAsset);
-      const sellerBalance = store.getBalance(sellerUserId, makerFeeAsset);
-      buyerBalance.available -= takerFee;
-      sellerBalance.available -= makerFee;
-
-      // collect maker order update for DB
-      if (best.qty <= 0) {
-        opposingSide.splice(i, 1); // fully filled → remove from book, don't increment i
-        makerUpdates.push({
-          orderId: best.orderId,
-          filledQty: fillQty,
-          status: "FILLED",
-        });
-      } else {
-        i++; // partially filled → stays in book, move to next
-        makerUpdates.push({
-          orderId: best.orderId,
-          filledQty: fillQty,
-          status: "PARTIALLY_FILLED",
-        });
-      }
-
-      // collect fill rows for DB (two rows per fill — one per user)
-
-      // collect fill rows for DB with fees
-      dbFills.push(
-        {
-          qty: fillQty,
-          price: fillPrice,
-          side: "SELL",
-          fillType: "MAKER",
-          userId: best.userId,
-          asset: market,
-          originalOrderId: best.orderId,
-          fee: makerFee,
-          feeAsset: makerFeeAsset,
-        },
-        {
-          qty: fillQty,
-          price: fillPrice,
-          side: "BUY",
-          fillType: "TAKER",
-          userId,
-          asset: market,
-          originalOrderId: orderId,
-          fee: takerFee,
-          feeAsset: takerFeeAsset,
-        },
-      );
-
-      // collect balance changes for DB
-      const totalCost = fillQty * fillPrice;
-      balanceChanges.push(
-        // buyer: locked USD out → SOL in (minus taker fee)
-        {
-          userId: buyerUserId,
-          asset: quoteAsset,
-          locked: totalCost,
-          upsert: false,
-        },
-        {
-          userId: buyerUserId,
-          asset: baseAsset,
-          available: fillQty - takerFee,
-          upsert: true,
-        },
-        // seller: locked SOL out → USD in (minus maker fee)
-        {
-          userId: sellerUserId,
-          asset: baseAsset,
-          locked: fillQty,
-          upsert: false,
-        },
-        {
-          userId: sellerUserId,
-          asset: quoteAsset,
-          available: totalCost - makerFee,
-          upsert: true,
-        },
-        // fee collection entries
-        {
-          userId: buyerUserId,
-          asset: takerFeeAsset,
-          available: takerFee,
-          upsert: true,
-          isFee: true,
-          fillType: "TAKER",
-          originalUserId: buyerUserId,
-        },
-        {
-          userId: sellerUserId,
-          asset: makerFeeAsset,
-          available: makerFee,
-          upsert: true,
-          isFee: true,
-          fillType: "MAKER",
-          originalUserId: sellerUserId,
-        },
-      );
-
-      // collect candle updates for DB
-      candleUpdates.push({ market, price: fillPrice, qty: fillQty });
-
-      // broadcast trade + balance updates via WebSocket instantly
-      wsManager.broadcastTrade(market, {
-        price: fillPrice,
-        qty: fillQty,
-        side,
-        ts: Date.now(),
-      });
-      wsManager.sendBalanceUpdate(buyerUserId, {
-        asset: baseAsset,
-        ...store.getBalance(buyerUserId, baseAsset),
-      });
-      wsManager.sendBalanceUpdate(sellerUserId, {
-        asset: quoteAsset,
-        ...store.getBalance(sellerUserId, quoteAsset),
-      });
-    }
-
-    // ── Determine taker order status ───────────────────
-    let status: OrderStatus = "OPEN";
-    if (remainingQty === 0) status = "FILLED";
-    else if (filledQty > 0) status = "PARTIALLY_FILLED";
-
-    // ── Add unfilled remainder to book ─────────────────
-    if (type === "LIMIT" && remainingQty > 0) {
-      const level = { orderId, userId, price, qty: remainingQty };
-      if (side === "BUY") store.addBid(market, level);
-      else store.addAsk(market, level);
-    }
-
-    // ── Broadcast updated orderbook ────────────────────
-    const updatedOb = store.getOrderbook(market);
-    wsManager.broadcastOrderbook(market, {
-      bids: updatedOb.bids.slice(0, 20),
-      asks: updatedOb.asks.slice(0, 20),
-      lastTradedPrice: updatedOb.lastTradedPrice,
-    });
-
-    // ── Push all DB writes to queue in one job ─────────
-    await dbQueue.add("settle_order", {
-      type: "SETTLE_ORDER",
-      data: {
-        takerOrderId: orderId,
-        takerStatus: status,
-        takerFilledQty: filledQty,
-        makerUpdates,
-        fills: dbFills,
-        balanceChanges,
-        candleUpdates,
-      },
-    });
-
-    return { filledQty, remainingQty, fills, status };
+  apply(userId: number, asset: string, available: number, locked: number) {
+    this.store.adjustBalance(userId, asset, available, locked);
+    const key = `${userId}:${asset}`;
+    const total = this.changes.get(key) ?? { userId, asset, available: 0, locked: 0 };
+    total.available = add(total.available, available);
+    total.locked = add(total.locked, locked);
+    this.changes.set(key, total);
   }
+
+  totals() {
+    return [...this.changes.values()];
+  }
+}
+
+/**
+ * Matches an order against the book, all in memory and without awaiting, so no
+ * other order can run in between. It is checked in full before anything changes.
+ */
+export function placeOrder(input: NewOrder, store: InMemoryStore = liveStore): OrderResult {
+  const { orderId, userId, market, qty, type, side } = input;
+  const info = store.getMarket(market);
+  if (!info) throw new OrderRejected("Market not found");
+  const { baseAsset, quoteAsset } = info;
+  const buying = side === "BUY";
+  const limit = type === "LIMIT" ? input.price! : null;
+  const ob = store.getOrderbook(market);
+
+  // ── 1. Decide what would trade ─────────────────────
+  const matches: { level: OrderbookLevel; qty: number; cost: number }[] = [];
+  let remaining = qty;
+  for (const level of buying ? ob.asks : ob.bids) {
+    if (remaining <= 0) break;
+    if (limit !== null && (buying ? level.price > limit : level.price < limit)) break;
+    if (level.userId === userId) continue; // never trade with yourself
+    const fillQty = Math.min(remaining, level.qty);
+    matches.push({ level, qty: fillQty, cost: mulFloor(fillQty, level.price) });
+    remaining = sub(remaining, fillQty);
+  }
+  const filledQty = sub(qty, remaining);
+  const spent = matches.reduce((sum, m) => add(sum, m.cost), 0);
+
+  // ── 2. Check it can be accepted ────────────────────
+  if (limit === null && matches.length === 0) {
+    throw new OrderRejected(`No ${buying ? "sellers" : "buyers"} right now. Try a limit order.`);
+  }
+  // A limit order needs funds for its full size. A market order only needs
+  // funds for what trades now, because the rest is cancelled.
+  const needed = buying
+    ? limit !== null ? mulCeil(qty, limit) : spent
+    : limit !== null ? qty : filledQty;
+  if (!store.hasFunds(userId, buying ? quoteAsset : baseAsset, needed)) {
+    throw new OrderRejected("Insufficient balance");
+  }
+
+  // ── 3. Settle ──────────────────────────────────────
+  const ledger = new Ledger(store);
+  const fills: OrderResult["fills"] = [];
+
+  // The taker pays straight from available funds at the real trade prices, so
+  // nothing is over-reserved when a limit order fills at a better price.
+  ledger.apply(userId, buying ? quoteAsset : baseAsset, buying ? -spent : -filledQty, 0);
+
+  for (const { level, qty: fillQty, cost } of matches) {
+    const maker = level.userId;
+    const makerOrderId = level.orderId;
+
+    // Buyers receive the base asset and sellers the quote asset, less the fee.
+    const takerGets = buying ? fillQty : cost;
+    const makerGets = buying ? cost : fillQty;
+    const takerAsset = buying ? baseAsset : quoteAsset;
+    const makerAsset = buying ? quoteAsset : baseAsset;
+    const takerFee = calculateFee(takerGets, "TAKER");
+    const makerFee = calculateFee(makerGets, "MAKER");
+    ledger.apply(userId, takerAsset, sub(takerGets, takerFee), 0);
+    ledger.apply(maker, makerAsset, sub(makerGets, makerFee), 0);
+
+    // The maker pays from locked funds. A finished order releases any rounding.
+    const makerPays = buying ? fillQty : cost;
+    level.qty = sub(level.qty, fillQty);
+    const release = level.qty === 0 ? sub(level.locked, makerPays) : 0;
+    level.locked = sub(level.locked, add(makerPays, release));
+    ledger.apply(maker, buying ? baseAsset : quoteAsset, release, -add(makerPays, release));
+
+    const common = { asset: market, price: level.price, qty: fillQty };
+    fills.push(
+      {
+        ...common, userId: maker, originalOrderId: makerOrderId,
+        side: buying ? "SELL" : "BUY", fillType: "MAKER", fee: makerFee, feeAsset: makerAsset,
+      },
+      {
+        ...common, userId, originalOrderId: orderId,
+        side, fillType: "TAKER", fee: takerFee, feeAsset: takerAsset,
+      },
+    );
+
+    if (level.qty === 0) {
+      if (buying) store.removeAsk(market, makerOrderId);
+      else store.removeBid(market, makerOrderId);
+    }
+    store.setLastTradedPrice(market, level.price);
+  }
+
+  // ── 4. Rest what's left of a limit order in the book ─
+  if (limit !== null && remaining > 0) {
+    const locked = buying ? mulCeil(remaining, limit) : remaining;
+    ledger.apply(userId, buying ? quoteAsset : baseAsset, -locked, locked);
+    const level = { orderId, userId, price: limit, qty: remaining, locked };
+    if (buying) store.addBid(market, level);
+    else store.addAsk(market, level);
+  }
+
+  let status: OrderStatus = "FILLED";
+  if (remaining > 0) status = limit === null ? "CANCELLED" : filledQty > 0 ? "PARTIALLY_FILLED" : "OPEN";
+
+  return {
+    order: {
+      id: orderId, userId, marketId: info.id, market, qty, filledQty, type, side, status,
+      price: limit ?? Number((spent / filledQty).toFixed(8)), // market orders keep their average price
+    },
+    makerFills: matches.map((m) => ({ orderId: m.level.orderId, qty: m.qty })),
+    fills,
+    balances: ledger.totals(),
+    trades: matches.map((m) => ({ price: m.level.price, qty: m.qty })),
+  };
+}
+
+/** Takes a resting order off the book and releases its funds. Null if it isn't there. */
+export function cancelOrder(orderId: number, userId: number, store: InMemoryStore = liveStore) {
+  const found = store.findOrder(orderId);
+  if (!found || found.level.userId !== userId) return null;
+  const { market, side, level } = found;
+  const { baseAsset, quoteAsset } = store.getMarket(market)!;
+
+  if (side === "BUY") store.removeBid(market, orderId);
+  else store.removeAsk(market, orderId);
+
+  const ledger = new Ledger(store);
+  ledger.apply(userId, side === "BUY" ? quoteAsset : baseAsset, level.locked, -level.locked);
+  return { market, balance: ledger.totals()[0] };
 }

@@ -5,12 +5,13 @@ import cors from "cors";
 import cookieParser from "cookie-parser";
 import { prisma } from "./lib/db.js";
 import { store } from "./lib/store.js";
+import { mulCeil } from "./lib/money.js";
 import { wsManager } from "./lib/websocket.js";
 import authRoutes from "./routes/auth.routes.js";
 import orderRoutes from "./routes/order.routes.js";
 import marketRoutes from "./routes/market.routes.js";
-import { startDbWorker } from "./workers/dbWorker.js";
-import { globalLimiter, authLimiter, orderLimiter, depositLimiter } from "./middlewares/rateLimiter.js";
+import { startDbWorker, waitForPendingWrites } from "./workers/dbWorker.js";
+import { globalLimiter, authLimiter, depositLimiter } from "./middlewares/rateLimiter.js";
 
 startDbWorker(); // start the DB worker for async writes
 
@@ -26,13 +27,15 @@ app.use(globalLimiter);
 // only credential attempts are strictly limited — /me runs on every page load
 app.use(["/api/auth/login", "/api/auth/register"], authLimiter);
 app.use("/api/auth", authRoutes);
-app.use("/api/orders", orderLimiter, orderRoutes);
+app.use("/api/orders", orderRoutes);
 // app.use("/api/deposits", depositLimiter, depositRoutes);
 app.use("/api/markets", marketRoutes);
 
 app.get("/health", (_req, res) => res.json({ status: "ok" }));
 
 async function bootstrap() {
+  await waitForPendingWrites();
+
   const markets = await prisma.market.findMany();
   markets.forEach((m) => {
     store.initMarket(m.symbol);
@@ -43,17 +46,23 @@ async function bootstrap() {
     });
   });
 
+  for (const { symbol } of markets) {
+    const lastFill = await prisma.fill.findFirst({ where: { asset: symbol }, orderBy: { id: "desc" } });
+    if (lastFill) store.setLastTradedPrice(symbol, Number(lastFill.price));
+  }
+
   const openOrders = await prisma.order.findMany({
     where: { status: { in: ["OPEN", "PARTIALLY_FILLED"] } },
-    orderBy: { createdAt: "asc" },
+    orderBy: { id: "asc" },
   });
   for (const o of openOrders) {
-    const remainingQty = Number(o.qty) - Number(o.filledQty);
+    const remainingQty = Number(o.qty.minus(o.filledQty));
     const level = {
       orderId: o.id,
       userId: o.userId,
       price: Number(o.price),
       qty: remainingQty,
+      locked: o.side === "BUY" ? mulCeil(remainingQty, Number(o.price)) : remainingQty,
     };
     if (o.side === "BUY") store.addBid(o.market, level);
     else store.addAsk(o.market, level);

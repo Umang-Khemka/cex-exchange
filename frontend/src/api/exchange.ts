@@ -1,7 +1,7 @@
 import { http } from "./client";
 import type { Interval } from "../lib/intervals";
 import { INTERVALS } from "../lib/intervals";
-import type { Balance, Bar, Fill, Market, Order, Orderbook, OrderSide, Ticker } from "../types";
+import type { Balance, Bar, Fill, Market, Order, Orderbook, OrderSide, OrderType, Ticker } from "../types";
 
 // Prisma sends Decimal columns as strings, so numbers are converted here once.
 type Raw<T> = { [K in keyof T]: T[K] extends number ? number | string : T[K] };
@@ -64,16 +64,15 @@ export const exchange = {
       price: Number(f.price),
       qty: Number(f.qty),
       fee: Number(f.fee),
+      feeAsset: f.feeAsset,
       createdAt: f.createdAt,
     }));
   },
 
-  placeLimitOrder: (order: { market: string; side: OrderSide; price: number; qty: number }) =>
+  /** `price` is only used by limit orders. The returned price is the average paid by a market order. */
+  placeOrder: (order: { market: string; side: OrderSide; type: OrderType; price?: number; qty: number }) =>
     http
-      .post<{ orderId: number; filledQty: number; remainingQty: number }>("/orders", {
-        ...order,
-        type: "LIMIT",
-      })
+      .post<{ orderId: number; price: number; filledQty: number; remainingQty: number }>("/orders", order)
       .then((r) => r.data),
 
   cancelOrder: (id: number) => http.delete(`/orders/${id}`).then(() => undefined),

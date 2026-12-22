@@ -1,21 +1,21 @@
 import { WebSocketServer, WebSocket } from "ws";
 import type { Server } from "http";
-
-type WSMessage =
-  | { type: "orderbook";   market: string; data: any }
-  | { type: "trade";       market: string; data: any }
-  | { type: "balance";     userId: number; data: any }
-  | { type: "orderUpdate"; userId: number; data: any };
+import { readSession } from "./session.js";
 
 class WebSocketManager {
   private wss:        WebSocketServer | null        = null;
   private marketSubs: Map<string, Set<WebSocket>>   = new Map();
-  private userSockets: Map<number, WebSocket>       = new Map();
+  private userSockets: Map<number, Set<WebSocket>>  = new Map(); // one per open tab
+
+  private sessionEnds: WeakMap<WebSocket, number>   = new WeakMap();
 
   init(server: Server) {
     this.wss = new WebSocketServer({ server });
 
-    this.wss.on("connection", (ws) => {
+    this.wss.on("connection", (ws, req) => {
+      // The user comes from the signed session cookie, never from a message.
+      const session = readSession(req.headers.cookie);
+      if (session) this.addUserSocket(session.userId, session.expiresAt, ws);
       console.log("🔌 Client connected");
 
       ws.on("message", (raw) => {
@@ -55,13 +55,6 @@ class WebSocketManager {
         break;
       }
 
-      case "auth": {
-        const userId = msg.userId as number;
-        this.userSockets.set(userId, ws);
-        ws.send(JSON.stringify({ type: "authed", userId }));
-        break;
-      }
-
       default:
         ws.send(JSON.stringify({ type: "error", message: "Unknown message type" }));
     }
@@ -69,9 +62,15 @@ class WebSocketManager {
 
   private removeClient(ws: WebSocket) {
     this.marketSubs.forEach((clients) => clients.delete(ws));
-    this.userSockets.forEach((socket, userId) => {
-      if (socket === ws) this.userSockets.delete(userId);
+    this.userSockets.forEach((sockets, userId) => {
+      if (sockets.delete(ws) && sockets.size === 0) this.userSockets.delete(userId);
     });
+  }
+
+  private addUserSocket(userId: number, expiresAt: number, ws: WebSocket) {
+    if (!this.userSockets.has(userId)) this.userSockets.set(userId, new Set());
+    this.userSockets.get(userId)!.add(ws);
+    this.sessionEnds.set(ws, expiresAt);
   }
 
   // ── Broadcast methods ──────────────────────────
@@ -94,18 +93,12 @@ class WebSocketManager {
     });
   }
 
-  sendBalanceUpdate(userId: number, data: any) {
-    const ws = this.userSockets.get(userId);
-    if (ws?.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({ type: "balance", userId, data }));
-    }
-  }
-
-  sendOrderUpdate(userId: number, data: any) {
-    const ws = this.userSockets.get(userId);
-    if (ws?.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({ type: "orderUpdate", userId, data }));
-    }
+  /** Tells a user's open tabs that their orders, fills or balances changed. */
+  sendAccountUpdate(userId: number) {
+    this.userSockets.get(userId)?.forEach((ws) => {
+      const active = (this.sessionEnds.get(ws) ?? 0) > Date.now();
+      if (active && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "account" }));
+    });
   }
 }
 

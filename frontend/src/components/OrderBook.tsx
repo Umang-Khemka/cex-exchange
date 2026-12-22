@@ -49,7 +49,7 @@ function Book({ market }: { market: Market }) {
     <button
       key={level.price}
       title="Use this price"
-      onClick={() => editDraft(market.symbol, { price: String(level.price) })}
+      onClick={() => editDraft(market.symbol, { type: "LIMIT", price: String(level.price) })}
       className="relative flex h-[22px] w-full shrink-0 items-center px-3 hover:bg-raised"
     >
       <span

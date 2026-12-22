@@ -5,9 +5,10 @@ import { redis } from "./redis.js";
 export const dbQueue = new Queue("db-writes", {
   connection: redis as any,
   defaultJobOptions: {
-    attempts:  3,
+    // jobs are safe to repeat, so keep trying through a short database outage
+    attempts:  30,
     backoff: {
-      type:  "exponential",
+      type:  "fixed",
       delay: 1000,
     },
     removeOnComplete: 100,

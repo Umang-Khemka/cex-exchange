@@ -4,6 +4,8 @@ interface Events {
   orderbook: { market: string; data: Orderbook };
   trade: { market: string; data: Trade };
   status: boolean;
+  /** The signed-in user's orders, fills or balances were updated. */
+  account: null;
 }
 
 type Listeners = { [K in keyof Events]: Set<(event: Events[K]) => void> };
@@ -13,7 +15,7 @@ class MarketSocket {
   private ws: WebSocket | null = null;
   private market: string | null = null;
   private attempts = 0;
-  private listeners: Listeners = { orderbook: new Set(), trade: new Set(), status: new Set() };
+  private listeners: Listeners = { orderbook: new Set(), trade: new Set(), status: new Set(), account: new Set() };
 
   watch(market: string) {
     if (market === this.market) return;
@@ -21,6 +23,16 @@ class MarketSocket {
     this.market = market;
     if (!this.ws) this.connect();
     else this.send({ type: "subscribe_market", market });
+  }
+
+  /** Opens a fresh connection, for when the user signs in or out. */
+  reconnect() {
+    if (!this.ws || this.ws.readyState === WebSocket.CLOSED) return; // already retrying
+    this.ws.onclose = null;
+    this.ws.onopen = null;
+    this.ws.onmessage = null;
+    this.ws.close();
+    this.connect();
   }
 
   on<K extends keyof Events>(event: K, listener: (event: Events[K]) => void) {
@@ -52,6 +64,8 @@ class MarketSocket {
       const message = JSON.parse(event.data);
       if (message.type === "orderbook" || message.type === "trade") {
         this.emit(message.type, { market: message.market, data: message.data });
+      } else if (message.type === "account") {
+        this.emit("account", null);
       }
     };
     ws.onclose = () => {

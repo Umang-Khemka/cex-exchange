@@ -77,5 +77,6 @@ export interface Fill {
   role: "MAKER" | "TAKER";
   side: OrderSide;
   fee: number;
+  feeAsset: string;
   createdAt: string;
 }

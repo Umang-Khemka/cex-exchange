@@ -4,7 +4,6 @@ import { INTERVALS, type Interval } from "../lib/intervals";
 import { sampleBars } from "../lib/sampleBars";
 import { socket } from "../lib/websocket";
 import type { Bar, Market, Orderbook, Ticker, Trade } from "../types";
-import { useAccountStore } from "./accountStore";
 
 interface MarketState {
   markets: Market[];
@@ -107,10 +106,7 @@ socket.on("trade", ({ market, data }) => {
   });
   // One order can produce many trades, so refresh the summaries once.
   clearTimeout(refresh);
-  refresh = setTimeout(() => {
-    useMarketStore.getState().loadTickers();
-    useAccountStore.getState().refresh();
-  }, 700);
+  refresh = setTimeout(() => useMarketStore.getState().loadTickers(), 700);
 });
 
 let wasConnected = false;

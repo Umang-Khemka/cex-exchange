@@ -94,7 +94,7 @@ model Fill {
   asset           String
   originalOrderId Int
   fee             Decimal   @db.Decimal(20,8) @default(0)
-  feeAssest       String    @default("USD")
+  feeAsset        String    @default("USD")
   createdAt       DateTime  @default(now())
 
   user  User  @relation(fields: [userId],          references: [id])

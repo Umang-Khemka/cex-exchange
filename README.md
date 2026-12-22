@@ -63,20 +63,16 @@ POST /api/orders
     ↓
 Validate + check balance (RAM)
     ↓
-Lock funds (RAM instantly)
-    ↓
-Push LOCK_AND_CREATE to BullMQ (Redis, ~2ms)
-    ↓
 Matching engine runs (pure RAM, ~0ms)
     ↓
-Push SETTLE_ORDER to BullMQ (Redis, ~2ms)
+Push PLACE_ORDER to BullMQ (Redis, ~2ms)
     ↓
 Broadcast orderbook + trades via WebSocket
     ↓
 Response sent (~10ms total)
 
 Meanwhile in background:
-BullMQ Worker → writes order, fills, balances, candles to PostgreSQL
+BullMQ Worker → writes order, fills, balances, candles to PostgreSQL in one transaction
 ```
 
 ### In-memory store structure
@@ -144,7 +140,8 @@ backend/
     │   ├── queue.ts           # BullMQ queue
     │   ├── redis.ts           # Redis connection
     │   ├── candle.ts          # OHLCV candle builder
-    │   ├── balanceSync.ts     # RAM ↔ DB balance sync
+    │   ├── money.ts           # Exact 8-decimal arithmetic
+    │   ├── session.ts         # Session cookie for WebSockets
     │   └── websocket.ts       # WebSocket manager
     ├── workers/
     │   └── dbWorker.ts        # Background DB write processor
@@ -253,15 +250,16 @@ ws://localhost:3000
 ```json
 { "type": "subscribe_market", "market": "sol" }
 { "type": "unsubscribe_market", "market": "sol" }
-{ "type": "auth", "userId": 1 }
 ```
 
-**Server → Client messages:**
+The user is read from the session cookie when the connection opens.
+
+**Server → Client messages** (`account` means that user's orders, fills or balances changed)**:**
 
 ```json
 { "type": "orderbook", "market": "sol", "data": { "bids": [], "asks": [], "lastTradedPrice": 100 } }
 { "type": "trade", "market": "sol", "data": { "price": 100, "qty": 1, "side": "buy", "ts": 0 } }
-{ "type": "balance", "userId": 1, "data": { "asset": "USD", "available": 1200, "locked": 300 } }
+{ "type": "account" }
 ```
 
 ---

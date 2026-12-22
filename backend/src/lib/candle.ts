@@ -1,6 +1,6 @@
-import { prisma } from "./db.js";
+import type { CandleInterval, Prisma } from "../generated/prisma/client.js";
 
-const INTERVALS: Record<string, number> = {
+const INTERVALS: Record<CandleInterval, number> = {
   ONE_MINUTE:      60_000,
   FIVE_MINUTES:    5  * 60_000,
   FIFTEEN_MINUTES: 15 * 60_000,
@@ -9,69 +9,41 @@ const INTERVALS: Record<string, number> = {
   ONE_DAY:         24 * 60 * 60_000,
 };
 
-export class CandleService {
-  static async updateCandles(market: string, price: number, qty: number) {
-    const now = Date.now();
+/** Adds the trades of one order to the current candle of every interval. */
+export async function updateCandles(
+  tx: Prisma.TransactionClient,
+  { marketId, market, trades, ts }: {
+    marketId: number;
+    market:   string;
+    trades:   { price: number; qty: number }[]; // in the order they happened
+    ts:       number;
+  },
+) {
+  if (trades.length === 0) return;
+  const prices = trades.map((t) => t.price);
+  const high   = Math.max(...prices);
+  const low    = Math.min(...prices);
+  const close  = prices[prices.length - 1];
+  const volume = Number(trades.reduce((sum, t) => sum + t.qty, 0).toFixed(8));
 
-    // update all 6 intervals in parallel
-    await Promise.all(
-      Object.entries(INTERVALS).map(([interval, ms]) =>
-        this.upsertCandle(market, interval, price, qty, now, ms)
-      )
-    );
-  }
-
-  private static async upsertCandle(
-    market:   string,
-    interval: string,
-    price:    number,
-    qty:      number,
-    now:      number,
-    bucketMs: number
-  ) {
-    // snap current time to bucket start
-    // e.g. for 1h bucket: 14:37 → 14:00
-    const bucketStart = new Date(Math.floor(now / bucketMs) * bucketMs);
-
-    const marketRow = await prisma.market.findUnique({ where: { symbol: market } });
-    if (!marketRow) return;
-
-    const existing = await prisma.candle.findUnique({
-      where: {
-        market_interval_timestamp: {
-          market,
-          interval: interval as any,
-          timestamp: bucketStart,
-        },
-      },
-    });
-
+  for (const [interval, ms] of Object.entries(INTERVALS) as [CandleInterval, number][]) {
+    // snap to the bucket start, e.g. 14:37 → 14:00 for 1h
+    const timestamp = new Date(Math.floor(ts / ms) * ms);
+    const where = { market_interval_timestamp: { market, interval, timestamp } };
+    const existing = await tx.candle.findUnique({ where });
     if (existing) {
-      // candle already exists for this bucket → update it
-      await prisma.candle.update({
-        where: { id: existing.id },
+      await tx.candle.update({
+        where,
         data: {
-          high:   { set: Math.max(Number(existing.high), price) },
-          low:    { set: Math.min(Number(existing.low),  price) },
-          close:  price,          // latest trade = new close
-          volume: { increment: qty },
+          high:   Math.max(Number(existing.high), high),
+          low:    Math.min(Number(existing.low), low),
+          close,
+          volume: { increment: volume },
         },
       });
     } else {
-      // first trade in this bucket → create new candle
-      // open = first trade price in the bucket
-      await prisma.candle.create({
-        data: {
-          marketId:  marketRow.id,
-          market,
-          interval:  interval as any,
-          open:      price,
-          high:      price,
-          low:       price,
-          close:     price,
-          volume:    qty,
-          timestamp: bucketStart,
-        },
+      await tx.candle.create({
+        data: { marketId, market, interval, timestamp, open: prices[0], high, low, close, volume },
       });
     }
   }

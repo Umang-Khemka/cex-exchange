@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import type { Interval } from "../lib/intervals";
-import type { OrderSide } from "../types";
+import type { OrderSide, OrderType } from "../types";
 
 export type ChartStyle = "candles" | "line" | "area";
 export type AccountTab = "open" | "history" | "fills" | "balances";
@@ -10,11 +10,12 @@ export type DialogName = "search" | "deposit";
 
 export interface TicketDraft {
   side: OrderSide;
+  type: OrderType;
   price: string;
   qty: string;
 }
 
-const EMPTY_DRAFT: TicketDraft = { side: "BUY", price: "", qty: "" };
+const EMPTY_DRAFT: TicketDraft = { side: "BUY", type: "LIMIT", price: "", qty: "" };
 
 interface UiState {
   // saved between visits
