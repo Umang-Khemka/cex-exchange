@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { ChevronDown, LogOut, PanelRight, Plus, Wallet } from "lucide-react";
 import { formatMoney, formatPercent, formatPrice, formatQty } from "../lib/format";
 import { toneOf } from "../lib/tone";
@@ -102,7 +102,8 @@ function PriceSummary({ market }: { market: Market }) {
 function PortfolioSummary() {
   const loaded = useAccountStore((s) => s.loaded);
   const { total, profit, percent } = usePortfolio();
-  if (!loaded) return null;
+  const onBalances = useLocation().pathname === "/balances";
+  if (!loaded || onBalances) return null; // that page opens with the same number
   const tone = toneOf(profit ?? 0);
 
   return (

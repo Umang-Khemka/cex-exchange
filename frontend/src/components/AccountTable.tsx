@@ -1,11 +1,10 @@
 import { useState, type ReactNode } from "react";
-import { Link } from "react-router-dom";
 import { errorMessage } from "../api/client";
 import { exchange } from "../api/exchange";
 import { paymentsApi } from "../api/payments";
 import { ACCOUNT_PAGES } from "../lib/accountPages";
 import { formatDateTime, formatMoney, formatPrice, formatQty } from "../lib/format";
-import { STATUS } from "../lib/orderStatus";
+import { PAYMENT_STATUS, STATUS } from "../lib/orderStatus";
 import { usePortfolio } from "../lib/usePortfolio";
 import { useAccountStore } from "../store/accountStore";
 import { useAuthStore } from "../store/authStore";
@@ -13,47 +12,26 @@ import { useMarketStore } from "../store/marketStore";
 import { useUiStore, type AccountTab } from "../store/uiStore";
 import type { Order, OrderSide, Payment } from "../types";
 import { CoinBadge } from "./CoinBadge";
-import { Profit } from "./Profit";
 
-const PAYMENT_STATUS: Record<Payment["status"], string> = {
-  PENDING: "Not completed",
-  COMPLETED: "Completed",
-  FAILED: "Failed",
-};
-
-export interface RowFilter {
-  market?: string;
-  side?: OrderSide;
-  status?: Order["status"];
-}
-
-const PROFIT = "#Trading profit"; // phones show it under the value instead
-
-/** The rows of one account section. `page` adds the details there is room for on a full page. */
-export function AccountTable({ tab, page = false, filter = {} }: { tab: AccountTab; page?: boolean; filter?: RowFilter }) {
+/** The rows of one account section, for the quick view below the chart. */
+export function AccountTable({ tab }: { tab: AccountTab }) {
   const { openOrders, orders, fills, balances, payments } = useAccountStore();
   const openDialog = useUiStore((s) => s.openDialog);
-  const { usdValue, profitOf } = usePortfolio();
+  const { usdValue } = usePortfolio();
   const testFunds = useAuthStore((s) => s.user?.canAddTestFunds);
-  const markets = useMarketStore((s) => s.markets);
 
-  const shown = (row: { market: string; side: OrderSide; status?: Order["status"] }) =>
-    (!filter.market || row.market === filter.market) &&
-    (!filter.side || row.side === filter.side) &&
-    (!filter.status || row.status === filter.status);
-  const emptyText = Object.values(filter).some(Boolean) ? "Nothing matches these filters." : ACCOUNT_PAGES.find((p) => p.id === tab)!.empty;
+  const emptyText = ACCOUNT_PAGES.find((p) => p.id === tab)!.empty;
 
   if (tab === "open") {
     return (
-      <Table head={["Market", "Side", "#Price", "#Amount", "#Filled", ...(page ? ["#Total"] : []), "Placed", ""]} empty={emptyText}>
-        {openOrders.filter(shown).map((o) => (
+      <Table head={["Market", "Side", "#Price", "#Amount", "#Filled", "Placed", ""]} empty={emptyText}>
+        {openOrders.map((o) => (
           <tr key={o.id}>
             <Pair symbol={o.market} />
             <Side side={o.side} />
             <Num>{formatPrice(o.price)}</Num>
             <Num>{formatQty(o.qty)}</Num>
             <Num>{formatQty(o.filledQty)}</Num>
-            {page && <Num>${formatMoney(o.price * o.qty)}</Num>}
             <Cell dim>{formatDateTime(o.createdAt)}</Cell>
             <Action><CancelButton id={o.id} /></Action>
           </tr>
@@ -64,7 +42,7 @@ export function AccountTable({ tab, page = false, filter = {} }: { tab: AccountT
   if (tab === "history") {
     return (
       <Table head={["Market", "Side", "Type", "#Price", "#Amount", "#Filled", "Status", "Placed"]} empty={emptyText}>
-        {orders.filter(shown).map((o) => (
+        {orders.map((o) => (
           <tr key={o.id}>
             <Pair symbol={o.market} />
             <Side side={o.side} />
@@ -81,14 +59,13 @@ export function AccountTable({ tab, page = false, filter = {} }: { tab: AccountT
   }
   if (tab === "fills") {
     return (
-      <Table head={["Market", "Side", "#Price", "#Amount", ...(page ? ["#Total"] : []), "#Fee", "Role", "Time"]} empty={emptyText}>
-        {fills.filter(shown).map((f) => (
+      <Table head={["Market", "Side", "#Price", "#Amount", "#Fee", "Role", "Time"]} empty={emptyText}>
+        {fills.map((f) => (
           <tr key={f.id}>
             <Pair symbol={f.market} />
             <Side side={f.side} />
             <Num>{formatPrice(f.price)}</Num>
             <Num>{formatQty(f.qty)}</Num>
-            {page && <Num>${formatMoney(f.price * f.qty)}</Num>}
             <Num>{formatQty(f.fee, 8)} {f.feeAsset}</Num>
             <Cell>{f.role === "MAKER" ? "Maker" : "Taker"}</Cell>
             <Cell dim>{formatDateTime(f.createdAt)}</Cell>
@@ -111,43 +88,30 @@ export function AccountTable({ tab, page = false, filter = {} }: { tab: AccountT
             </tr>
           ))}
         </Table>
-        {!page && <button className="btn btn-soft mx-4 my-3" onClick={() => openDialog("deposit")}>Deposit</button>}
+        <button className="btn btn-soft mx-4 my-3" onClick={() => openDialog("deposit")}>Deposit</button>
       </>
     );
   }
   return (
     <>
-      <Table head={["Asset", "#Available", "#In orders", "#Total", "#Value", ...(page ? [PROFIT, ""] : [])]} empty={emptyText}>
+      <Table head={["Asset", "#Available", "#In orders", "#Total", "#Value"]} empty={emptyText}>
         {Object.entries(balances).map(([asset, b]) => {
-          const market = markets.find((m) => m.baseAsset === asset);
           const value = usdValue(asset, b.available + b.locked);
-          const profit = profitOf(asset);
           return (
             <tr key={asset}>
               <Cell><span className="flex items-center gap-2.5"><CoinBadge asset={asset} /> {asset}</span></Cell>
               <Num>{formatQty(b.available)}</Num>
               <Num>{formatQty(b.locked)}</Num>
               <Num>{formatQty(b.available + b.locked)}</Num>
-              <Num>
-                {value === null ? "–" : `$${formatMoney(value)}`}
-                {page && profit !== null && <span className="block text-xs sm:hidden"><Profit value={profit} /></span>}
-              </Num>
-              {page && <td className="px-4 py-2 text-right max-sm:hidden"><Profit value={profit} /></td>}
-              {page && (
-                <Action optional>
-                  {market && <Link to={`/trade/${market.symbol}`} className="rounded-sm px-2 py-0.5 text-dim hover:bg-line hover:text-ink">Trade</Link>}
-                </Action>
-              )}
+              <Num>{value === null ? "–" : `$${formatMoney(value)}`}</Num>
             </tr>
           );
         })}
       </Table>
-      {!page && (
-        <div className="flex gap-2 px-4 py-3">
-          <button className="btn btn-soft" onClick={() => openDialog("deposit")}>Deposit</button>
-          {testFunds && <button className="btn btn-soft" onClick={() => openDialog("testFunds")}>Add test funds</button>}
-        </div>
-      )}
+      <div className="flex gap-2 px-4 py-3">
+        <button className="btn btn-soft" onClick={() => openDialog("deposit")}>Deposit</button>
+        {testFunds && <button className="btn btn-soft" onClick={() => openDialog("testFunds")}>Add test funds</button>}
+      </div>
     </>
   );
 }
@@ -160,7 +124,7 @@ function Table({ head, empty, children }: { head: string[]; empty: string; child
       <thead className="sticky top-0 z-10 bg-panel text-left text-dim">
         <tr>
           {head.map((h) => (
-            <th key={h} className={`px-4 py-2 max-sm:px-2.5 font-normal ${h.startsWith("#") ? "text-right" : ""} ${!h || h === PROFIT ? "max-sm:hidden" : ""}`}>{h.replace("#", "")}</th>
+            <th key={h} className={`px-4 py-2 max-sm:px-2.5 font-normal ${h.startsWith("#") ? "text-right" : ""}`}>{h.replace("#", "")}</th>
           ))}
         </tr>
       </thead>
@@ -183,13 +147,13 @@ const STATUS_TONE: Record<Order["status"] | Payment["status"], string> = {
   PENDING: "bg-raised text-dim",
 };
 
-function Status({ tone, children }: { tone: keyof typeof STATUS_TONE; children: ReactNode }) {
+export function Status({ tone, children }: { tone: keyof typeof STATUS_TONE; children: ReactNode }) {
   return <span className={`rounded-sm px-2 py-0.5 font-medium ${STATUS_TONE[tone]}`}>{children}</span>;
 }
 
-/** Stays in view when a wide table scrolls sideways. `optional` ones make way for the data on phones. */
-function Action({ children, optional }: { children: ReactNode; optional?: boolean }) {
-  return <td className={`sticky right-0 bg-panel px-4 text-right max-sm:px-2.5 [tr:hover>&]:bg-raised ${optional ? "max-sm:hidden" : ""}`}>{children}</td>;
+/** Stays in view when a wide table scrolls sideways. */
+function Action({ children }: { children: ReactNode }) {
+  return <td className="sticky right-0 bg-panel px-4 text-right max-sm:px-2.5 [tr:hover>&]:bg-raised">{children}</td>;
 }
 
 function Num({ children }: { children: ReactNode }) {
@@ -205,7 +169,9 @@ function Pair({ symbol }: { symbol: string }) {
   return <Cell>{market ? `${market.baseAsset}/${market.quoteAsset}` : symbol.toUpperCase()}</Cell>;
 }
 
-function CancelButton({ id }: { id: number }) {
+const QUIET = "rounded-sm px-2 py-0.5 text-dim hover:bg-line hover:text-ink disabled:opacity-45";
+
+export function CancelButton({ id, className = QUIET }: { id: number; className?: string }) {
   const notify = useUiStore((s) => s.notify);
   const [busy, setBusy] = useState(false);
 
@@ -222,13 +188,13 @@ function CancelButton({ id }: { id: number }) {
   };
 
   return (
-    <button onClick={cancel} disabled={busy} className="rounded-sm px-2 py-0.5 text-dim hover:bg-line hover:text-ink disabled:opacity-45">
+    <button onClick={cancel} disabled={busy} className={className}>
       Cancel
     </button>
   );
 }
 
-function CheckPaymentButton({ orderId }: { orderId: string }) {
+export function CheckPaymentButton({ orderId, className = QUIET }: { orderId: string; className?: string }) {
   const notify = useUiStore((s) => s.notify);
   const [busy, setBusy] = useState(false);
 
@@ -245,7 +211,7 @@ function CheckPaymentButton({ orderId }: { orderId: string }) {
   };
 
   return (
-    <button onClick={check} disabled={busy} className="rounded-sm px-2 py-0.5 text-dim hover:bg-line hover:text-ink disabled:opacity-45">
+    <button onClick={check} disabled={busy} className={className}>
       Check status
     </button>
   );
