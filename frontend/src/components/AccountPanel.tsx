@@ -114,7 +114,7 @@ function TabContent({ tab }: { tab: AccountTab }) {
             <Side side={f.side} />
             <Num>{formatPrice(f.price)}</Num>
             <Num>{formatQty(f.qty)}</Num>
-            <Num>{formatQty(f.fee)}</Num>
+            <Num>{formatQty(f.fee, 8)} {f.feeAsset}</Num>
             <Cell>{f.role === "MAKER" ? "Maker" : "Taker"}</Cell>
             <Cell dim>{formatDateTime(f.createdAt)}</Cell>
           </tr>

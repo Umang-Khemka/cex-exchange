@@ -9,6 +9,7 @@ export interface OrderbookLevel {
   userId:  number;
   price:   number;
   qty:     number;
+  locked:  number; // funds still reserved: quote asset for bids, base asset for asks
 }
 
 export interface Orderbook {
@@ -25,27 +26,64 @@ export interface AssetBalance {
 
 export type BalanceStore = Map<number, Map<string, AssetBalance>>;
 
-// ── Matching engine output ─────────────────
-export interface MatchedFill {
-  price:          number;
-  qty:            number;
-  makerOrderId:   number;
-  makerUserId:    number;
-  takerOrderId:   number;
-  takerUserId:    number;
+// ── Matching engine ────────────────────────
+export interface NewOrder {
+  orderId: number;
+  userId:  number;
+  market:  string;
+  price?:  number; // LIMIT only
+  qty:     number;
+  type:    OrderType;
+  side:    OrderSide;
 }
 
-export interface TradeResult {
-  filledQty:    number;
-  remainingQty: number;
-  fills:        MatchedFill[];
-  status:       OrderStatus;
+export interface FillRow {
+  userId:          number;
+  originalOrderId: number;
+  asset:           string; // market symbol
+  side:            OrderSide;
+  fillType:        FillType;
+  price:           number;
+  qty:             number;
+  fee:             number;
+  feeAsset:        string;
 }
+
+export interface BalanceChange {
+  userId:    number;
+  asset:     string;
+  available: number;
+  locked:    number;
+}
+
+/** Everything one order changed. Saved to the database as a single unit. */
+export interface OrderResult {
+  order: {
+    id:        number;
+    userId:    number;
+    marketId:  number;
+    market:    string;
+    price:     number;
+    qty:       number;
+    filledQty: number;
+    type:      OrderType;
+    side:      OrderSide;
+    status:    OrderStatus;
+  };
+  makerFills: { orderId: number; qty: number }[];
+  fills:      FillRow[];
+  balances:   BalanceChange[];
+  trades:     { price: number; qty: number }[];
+}
+
+export type DbJob =
+  | { type: "PLACE_ORDER";  data: OrderResult & { ts: number } }
+  | { type: "CANCEL_ORDER"; data: { orderId: number; balance: BalanceChange } };
 
 // ── Request bodies ─────────────────────────
 export interface CreateOrderBody {
   market: string;
-  price:  number;
+  price?: number;
   qty:    number;
   type:   OrderType;
   side:   OrderSide;

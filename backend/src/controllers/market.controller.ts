@@ -17,12 +17,7 @@ export const getMarkets = async (_req: Request, res: Response) => {
 export const getOrderbook = (req: Request, res: Response) => {
   try {
     const symbol = req.params.symbol as string;
-    const ob = store.getOrderbook(symbol);
-    res.status(200).json({
-      bids:            ob.bids.slice(0, 20),
-      asks:            ob.asks.slice(0, 20),
-      lastTradedPrice: ob.lastTradedPrice,
-    });
+    res.status(200).json(store.publicOrderbook(symbol));
   } catch (error: any) {
     console.log("Error in getOrderbook controller", error.message);
     res.status(404).json({ message: error.message });

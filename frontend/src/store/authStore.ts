@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { authApi, type LoginPayload, type RegisterPayload } from "../api/auth";
 import { errorMessage, isSignedOut } from "../api/client";
+import { socket } from "../lib/websocket";
 import type { User } from "../types";
 import { useUiStore } from "./uiStore";
 
@@ -22,6 +23,7 @@ export const useAuthStore = create<AuthState>((set) => {
   const signIn = async (request: Promise<User>, fallback: string) => {
     try {
       set({ user: await request, status: "authenticated" });
+      socket.reconnect(); // the live feed reads the user from the new session cookie
       return null;
     } catch (error) {
       return errorMessage(error, fallback);
@@ -59,6 +61,7 @@ export const useAuthStore = create<AuthState>((set) => {
       try {
         await authApi.logout();
         set({ user: null, status: "guest" });
+        socket.reconnect();
       } catch (error) {
         useUiStore.getState().notify(errorMessage(error, "Could not log out."), "error");
       }

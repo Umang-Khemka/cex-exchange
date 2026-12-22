@@ -1,183 +1,110 @@
 import { Worker } from "bullmq";
+import type { Prisma } from "../generated/prisma/client.js";
 import { redis } from "../lib/redis.js";
 import { prisma } from "../lib/db.js";
-import { CandleService } from "../lib/candle.js";
+import { dbQueue } from "../lib/queue.js";
+import { updateCandles } from "../lib/candle.js";
+import { wsManager } from "../lib/websocket.js";
+import type { BalanceChange, DbJob } from "../types/index.js";
+
+type Tx = Prisma.TransactionClient;
+
+async function saveBalance(tx: Tx, { userId, asset, available, locked }: BalanceChange) {
+  await tx.balance.upsert({
+    where:  { userId_asset: { userId, asset } },
+    update: { available: { increment: available }, locked: { increment: locked } },
+    create: { userId, asset, available, locked },
+  });
+}
+
+// Each job is one transaction that first checks whether it was already applied,
+// so a retry can never count a trade twice. Returns the users whose account changed.
+async function savePlacedOrder(tx: Tx, data: Extract<DbJob, { type: "PLACE_ORDER" }>["data"]) {
+  const { order, makerFills, fills, balances, trades, ts } = data;
+  const users = [...new Set([order.userId, ...fills.map((f) => f.userId)])];
+  if (await tx.order.findUnique({ where: { id: order.id } })) return users;
+
+  const createdAt = new Date(ts);
+  await tx.order.create({ data: { ...order, createdAt } });
+
+  for (const { orderId, qty } of makerFills) {
+    // throws if that order isn't saved yet, which puts this job back in the queue
+    const maker = await tx.order.update({
+      where: { id: orderId },
+      data:  { filledQty: { increment: qty } },
+    });
+    if (maker.status !== "CANCELLED") {
+      await tx.order.update({
+        where: { id: orderId },
+        data:  { status: maker.filledQty.gte(maker.qty) ? "FILLED" : "PARTIALLY_FILLED" },
+      });
+    }
+  }
+
+  if (fills.length > 0) {
+    await tx.fill.createMany({ data: fills.map((f) => ({ ...f, createdAt })) });
+    await tx.feeCollection.createMany({
+      data: fills
+        .filter((f) => f.fee > 0)
+        .map((f) => ({ asset: f.feeAsset, amount: f.fee, fillType: f.fillType, userId: f.userId, createdAt })),
+    });
+  }
+  for (const change of balances) await saveBalance(tx, change);
+  await updateCandles(tx, { marketId: order.marketId, market: order.market, trades, ts });
+  return users;
+}
+
+async function saveCancelledOrder(tx: Tx, data: Extract<DbJob, { type: "CANCEL_ORDER" }>["data"]) {
+  const order = await tx.order.findUniqueOrThrow({ where: { id: data.orderId } });
+  if (order.status !== "CANCELLED") {
+    await tx.order.update({ where: { id: data.orderId }, data: { status: "CANCELLED" } });
+    await saveBalance(tx, data.balance);
+  }
+  return [order.userId];
+}
 
 export function startDbWorker() {
   const worker = new Worker(
     "db-writes",
     async (job) => {
-      const { type, data } = job.data;
+      const { type, data } = job.data as DbJob;
+      const save = (run: (tx: Tx) => Promise<number[]>) => prisma.$transaction(run, { timeout: 30_000 });
 
-      switch (type) {
-        // ── Lock funds in DB when order placed ──────────
-        case "LOCK_FUNDS": {
-          await prisma.balance.update({
-            where: { userId_asset: { userId: data.userId, asset: data.asset } },
-            data: {
-              available: { decrement: data.amount },
-              locked: { increment: data.amount },
-            },
-          });
-          break;
-        }
+      let users: number[];
+      if (type === "PLACE_ORDER") users = await save((tx) => savePlacedOrder(tx, data));
+      else if (type === "CANCEL_ORDER") users = await save((tx) => saveCancelledOrder(tx, data));
+      else return console.warn(`Unknown job type: ${type}`);
 
-        // ── Create order record in DB ───────────────────
-        case "CREATE_ORDER": {
-          await prisma.order.create({ data: data.order });
-          break;
-        }
-
-        // ── After fill — all DB writes in one job ───────
-        case "SETTLE_ORDER": {
-          const {
-            takerOrderId,
-            takerStatus,
-            takerFilledQty,
-            makerUpdates,
-            fills,
-            balanceChanges,
-            candleUpdates,
-          } = data;
-
-          // split regular balance changes from fee collections
-          const regularChanges = balanceChanges.filter((b: any) => !b.isFee);
-          const feeChanges = balanceChanges.filter((b: any) => b.isFee);
-
-          // 1. update all maker orders
-          await Promise.all(
-            makerUpdates.map((m: any) =>
-              prisma.order.update({
-                where: { id: m.orderId },
-                data: {
-                  status: m.status,
-                  filledQty: { increment: m.filledQty },
-                },
-              }),
-            ),
-          );
-
-          // 2. persist all fills in one bulk write
-          if (fills.length > 0) {
-            await prisma.fill.createMany({ data: fills });
-          }
-
-          // 3. settle regular balances only
-          await Promise.all(
-            regularChanges.map((b: any) =>
-              b.upsert
-                ? prisma.balance.upsert({
-                    where: {
-                      userId_asset: { userId: b.userId, asset: b.asset },
-                    },
-                    update: { available: { increment: b.available } },
-                    create: {
-                      userId: b.userId,
-                      asset: b.asset,
-                      available: b.available,
-                      locked: 0,
-                    },
-                  })
-                : prisma.balance.update({
-                    where: {
-                      userId_asset: { userId: b.userId, asset: b.asset },
-                    },
-                    data: {
-                      locked: { decrement: b.locked },
-                      available: { increment: b.available ?? 0 },
-                    },
-                  }),
-            ),
-          );
-
-          // 4. record fee collections separately
-          if (feeChanges.length > 0) {
-            await prisma.feeCollection.createMany({
-              data: feeChanges.map((f: any) => ({
-                asset: f.asset,
-                amount: f.available,
-                fillType: f.fillType,
-                userId: f.originalUserId,
-              })),
-            });
-          }
-
-          // 5. update candles
-          if (candleUpdates.length > 0) {
-            await Promise.all(
-              candleUpdates.map((c: any) =>
-                CandleService.updateCandles(c.market, c.price, c.qty),
-              ),
-            );
-          }
-
-          // 6. update taker order
-          await prisma.order.update({
-            where: { id: takerOrderId },
-            data: {
-              status: takerStatus,
-              filledQty: { increment: takerFilledQty },
-            },
-          });
-
-          break;
-        }
-        // ── Unlock funds when order cancelled ───────────
-        case "UNLOCK_FUNDS": {
-          await prisma.balance.update({
-            where: { userId_asset: { userId: data.userId, asset: data.asset } },
-            data: {
-              available: { increment: data.amount },
-              locked: { decrement: data.amount },
-            },
-          });
-          break;
-        }
-
-        case "LOCK_AND_CREATE": {
-          const { lockUserId, lockAsset, lockAmount, order } = data;
-
-          await Promise.all([
-            // lock funds in DB
-            prisma.balance.update({
-              where: { userId_asset: { userId: lockUserId, asset: lockAsset } },
-              data: {
-                available: { decrement: lockAmount },
-                locked: { increment: lockAmount },
-              },
-            }),
-            // create order in DB with the RAM-generated ID
-            prisma.order.create({ data: order }),
-          ]);
-          break;
-        }
-
-        case "CANCEL_ORDER": {
-          await prisma.order.update({
-            where: { id: data.orderId },
-            data: { status: "CANCELLED" },
-          });
-          break;
-        }
-
-        default:
-          console.warn(`Unknown job type: ${type}`);
-      }
+      // Now that it's saved, tell those users to refresh.
+      users.forEach((userId) => wsManager.sendAccountUpdate(userId));
     },
     {
       connection: redis.options,
-      concurrency: 5, // process 5 jobs at once
+      concurrency: 1, // orders must be saved in the order they were matched
+      // pick up a job interrupted by a crash within seconds, however often it happens
+      lockDuration: 10_000,
+      stalledInterval: 5_000,
+      maxStalledCount: 100,
     },
   );
 
-  worker.on("completed", (job) => {
-    console.log(`✅ Job ${job.id} [${job.data.type}] completed`);
-  });
-
   worker.on("failed", (job, err) => {
-    console.error(`❌ Job ${job?.id} [${job?.data.type}] failed:`, err.message);
+    const final = job && job.attemptsMade >= (job.opts.attempts ?? 1);
+    console.error(`❌ Job ${job?.id} [${job?.data.type}] ${final ? "GAVE UP" : "will retry"}:`, err.message);
   });
 
   console.log("⚙️  DB worker started");
   return worker;
+}
+
+/** Waits until every queued write from the last run is saved, so memory can be rebuilt from the database. */
+export async function waitForPendingWrites() {
+  for (;;) {
+    const counts = await dbQueue.getJobCounts("wait", "active", "delayed", "failed");
+    if (counts.wait + counts.active + counts.delayed === 0) {
+      if (counts.failed > 0) console.error(`❌ ${counts.failed} database writes failed for good and need a manual check`);
+      return;
+    }
+    await new Promise((r) => setTimeout(r, 200));
+  }
 }

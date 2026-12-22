@@ -1,11 +1,13 @@
 import type {
   Orderbook,
   OrderbookLevel,
+  OrderSide,
   AssetBalance,
   BalanceStore,
 } from "../types/index.js";
+import { add } from "./money.js";
 
-class InMemoryStore {
+export class InMemoryStore {
   private orderbooks: Map<string, Orderbook> = new Map();
   private balances:   BalanceStore           = new Map();
   private orderIdCounter: number = 1;
@@ -49,6 +51,28 @@ class InMemoryStore {
     ob.asks = ob.asks.filter((a) => a.orderId !== orderId);
   }
 
+  /** Finds a resting order in any market. */
+  findOrder(orderId: number): { market: string; side: OrderSide; level: OrderbookLevel } | null {
+    for (const [market, ob] of this.orderbooks) {
+      const bid = ob.bids.find((l) => l.orderId === orderId);
+      if (bid) return { market, side: "BUY", level: bid };
+      const ask = ob.asks.find((l) => l.orderId === orderId);
+      if (ask) return { market, side: "SELL", level: ask };
+    }
+    return null;
+  }
+
+  /** The book as shown to the public, without order or user ids. */
+  publicOrderbook(market: string) {
+    const ob = this.getOrderbook(market);
+    const strip = ({ price, qty }: OrderbookLevel) => ({ price, qty });
+    return {
+      bids:            ob.bids.slice(0, 20).map(strip),
+      asks:            ob.asks.slice(0, 20).map(strip),
+      lastTradedPrice: ob.lastTradedPrice,
+    };
+  }
+
   setLastTradedPrice(market: string, price: number): void {
     this.getOrderbook(market).lastTradedPrice = price;
   }
@@ -78,40 +102,16 @@ class InMemoryStore {
     return ++this.orderIdCounter;
   }
 
-  lockFunds(userId: number, asset: string, amount: number): void {
-    const b = this.getBalance(userId, asset);
-    if (b.available < amount) throw new Error("Insufficient balance");
-    b.available -= amount;
-    b.locked    += amount;
+  hasFunds(userId: number, asset: string, amount: number): boolean {
+    return (this.balances.get(userId)?.get(asset)?.available ?? 0) >= amount;
   }
 
-  unlockFunds(userId: number, asset: string, amount: number): void {
+  /** Adds (or, if negative, removes) funds. Creates the balance on first use. */
+  adjustBalance(userId: number, asset: string, available: number, locked: number): void {
+    this.initUserBalance(userId, asset);
     const b = this.getBalance(userId, asset);
-    b.locked    -= amount;
-    b.available += amount;
-  }
-
-  settleTrade(
-    buyerUserId:  number,
-    sellerUserId: number,
-    baseAsset:    string,
-    quoteAsset:   string,
-    qty:          number,
-    price:        number
-  ): void {
-    const totalCost = qty * price;
-
-    // Buyer: locked USD out → SOL in
-    const buyerUSD  = this.getBalance(buyerUserId, quoteAsset);
-    buyerUSD.locked -= totalCost;
-    this.initUserBalance(buyerUserId, baseAsset);
-    this.getBalance(buyerUserId, baseAsset).available += qty;
-
-    // Seller: locked SOL out → USD in
-    const sellerSOL  = this.getBalance(sellerUserId, baseAsset);
-    sellerSOL.locked -= qty;
-    this.initUserBalance(sellerUserId, quoteAsset);
-    this.getBalance(sellerUserId, quoteAsset).available += totalCost;
+    b.available = add(b.available, available);
+    b.locked    = add(b.locked, locked);
   }
 
   getAllBalances(): BalanceStore {
