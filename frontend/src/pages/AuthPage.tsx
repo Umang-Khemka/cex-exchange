@@ -1,158 +1,146 @@
-import { useState, useEffect } from "react";
-import { ArrowLeft, Zap } from "lucide-react";
-import { Mark } from "../components/Sidebar";
+import { useEffect, useState, type FormEvent } from "react";
+import { Link, Navigate, useLocation } from "react-router-dom";
+import { ArrowLeft, Eye, EyeOff } from "lucide-react";
+import { sampleBars } from "../lib/sampleBars";
+import type { AuthLinkState } from "../lib/useAuthLink";
 import { useAuthStore } from "../store/authStore";
+import { useUiStore } from "../store/uiStore";
 
-export function AuthPage({ onBack }: { onBack: () => void }) {
-  const [isSignUp, setIsSignUp] = useState(false);
-  const [username, setUsername] = useState("");
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
+export function AuthPage({ mode }: { mode: "login" | "register" }) {
+  const isRegister = mode === "register";
+  const { status, login, register, clearExpired } = useAuthStore();
+  const notify = useUiStore((s) => s.notify);
+  const state = useLocation().state as AuthLinkState | null;
+  const back = state?.from ?? "/";
 
-  const { login, register, status, error, clearError } = useAuthStore();
-  const isSubmitting = status === "checking";
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
 
   useEffect(() => {
-    if (status === "authenticated") onBack();
-  }, [status, onBack]);
+    document.title = `${isRegister ? "Create account" : "Log in"} · CEX Trade`;
+    clearExpired();
+  }, [isRegister, clearExpired]);
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  if (status === "authenticated") return <Navigate to={back} replace />;
+
+  const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (isSignUp) {
-      await register({ username, email, password });
-    } else {
-      await login({ email, password });
-    }
-  };
+    const form = new FormData(e.currentTarget);
+    const email = String(form.get("email")).trim();
+    const password = String(form.get("password"));
+    const username = String(form.get("username") ?? "").trim();
 
-  const switchMode = (signUp: boolean) => {
-    setIsSignUp(signUp);
-    clearError();
+    setBusy(true);
+    setError(null);
+    const problem = isRegister
+      ? await register({ email, password, username })
+      : await login({ email, password });
+    setBusy(false);
+    if (problem) setError(problem);
+    else if (isRegister) notify("Account created. You have $1,500 in test funds.");
   };
 
   return (
-    <div className="min-h-screen w-full bg-void text-bone flex flex-col justify-between p-6 select-none">
-      {/* ── Top Bar ── */}
-      <div className="flex items-center justify-between max-w-5xl mx-auto w-full">
-        <button
-          onClick={onBack}
-          className="flex items-center gap-1.5 text-xs text-fog hover:text-bone transition-colors focus-visible:ring-1 focus-visible:ring-signal p-1 rounded"
-        >
-          <ArrowLeft size={14} />
-          <span>Back to Terminal</span>
-        </button>
+    <div className="grid h-dvh overflow-y-auto bg-panel lg:grid-cols-[minmax(440px,2fr)_3fr]">
+      <div className="flex min-h-full flex-col px-6 py-5 sm:px-10">
+        <Link to={back} className="btn btn-ghost -ml-3 self-start text-dim hover:text-ink">
+          <ArrowLeft size={16} /> Back to chart
+        </Link>
 
-        <div className="flex items-center gap-2">
-          <Mark className="text-signal" />
-          <span className="font-display font-bold text-sm tracking-wider text-bone">
-            CEX TRADE
-          </span>
-        </div>
-      </div>
-
-      {/* ── Center Card ── */}
-      <div className="w-full max-w-sm mx-auto my-auto flex flex-col gap-6">
-        <div className="text-center">
-          <div className="inline-flex items-center gap-1.5 px-2 py-0.5 bg-signal-muted border border-signal/20 rounded text-[10px] font-tabular text-bone mb-3">
-            <Zap size={11} className="text-signal" />
-            <span>SUB-10MS RAM MATCHING</span>
-          </div>
-          <h1 className="font-display text-2xl font-bold tracking-tight text-bone">
-            {isSignUp ? "Create an Account" : "Welcome Back"}
+        <main className="m-auto w-full max-w-[360px] py-10">
+          <h1 className="text-[28px] leading-tight font-semibold tracking-tight">
+            {isRegister ? "Create your account" : "Log in to CEX Trade"}
           </h1>
-          <p className="text-xs text-fog mt-1">
-            {isSignUp
-              ? "Access high-performance spot order execution"
-              : "Sign in to your trading terminal"}
+          <p className="mt-2 text-[15px] text-dim">
+            {state?.note ?? (isRegister ? "You start with $1,500 in test funds." : "You stay logged in for 7 days.")}
           </p>
-        </div>
 
-        <div className="bg-surface border border-hairline p-6 flex flex-col gap-4 rounded">
-          {/* Tabs */}
-          <div className="grid grid-cols-2 p-0.5 bg-void border border-hairline rounded">
-            <button
-              type="button"
-              onClick={() => switchMode(false)}
-              className={`py-1.5 text-xs font-medium rounded transition-colors ${
-                !isSignUp ? "bg-surface-raised text-bone font-semibold" : "text-fog hover:text-bone"
-              }`}
-            >
-              Sign In
-            </button>
-            <button
-              type="button"
-              onClick={() => switchMode(true)}
-              className={`py-1.5 text-xs font-medium rounded transition-colors ${
-                isSignUp ? "bg-surface-raised text-bone font-semibold" : "text-fog hover:text-bone"
-              }`}
-            >
-              Register
-            </button>
-          </div>
-
-          <form onSubmit={handleSubmit} className="flex flex-col gap-3.5">
-            {/* Username — register only, per controller: login is email-based */}
-            {isSignUp && (
-              <div className="flex flex-col gap-1">
-                <label className="text-[10px] font-medium tracking-wider text-fog">USERNAME</label>
+          <form onSubmit={submit} className="mt-8 flex flex-col gap-5 text-[15px]">
+            {isRegister && (
+              <label className="flex flex-col gap-2">
+                Username
+                <span className="field h-11"><input name="username" required autoComplete="username" autoFocus /></span>
+              </label>
+            )}
+            <label className="flex flex-col gap-2">
+              Email
+              <span className="field h-11">
+                <input name="email" type="email" required autoComplete="email" autoFocus={!isRegister} />
+              </span>
+            </label>
+            <div className="flex flex-col gap-2">
+              <label htmlFor="password">Password</label>
+              <span className="field h-11 pr-1">
                 <input
-                  type="text"
+                  id="password"
+                  name="password"
+                  type={showPassword ? "text" : "password"}
                   required
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  placeholder="trader_01"
-                  className="bg-void border border-hairline rounded px-3 py-2 text-xs font-tabular text-bone outline-none focus:border-signal transition-colors"
+                  minLength={6}
+                  autoComplete={isRegister ? "new-password" : "current-password"}
+                  aria-describedby={isRegister ? "password-hint" : undefined}
                 />
-              </div>
-            )}
-
-            {/* Email — required on both sign-in and register */}
-            <div className="flex flex-col gap-1">
-              <label className="text-[10px] font-medium tracking-wider text-fog">EMAIL</label>
-              <input
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="trader@cex.trade"
-                className="bg-void border border-hairline rounded px-3 py-2 text-xs font-tabular text-bone outline-none focus:border-signal transition-colors"
-              />
+                <button
+                  type="button"
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                  onClick={() => setShowPassword((v) => !v)}
+                  className="btn w-9 px-0 text-dim hover:text-ink"
+                >
+                  {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                </button>
+              </span>
+              {isRegister && <p id="password-hint" className="text-[13px] text-dim">At least 6 characters</p>}
             </div>
 
-            <div className="flex flex-col gap-1">
-              <label className="text-[10px] font-medium tracking-wider text-fog">PASSWORD</label>
-              <input
-                type="password"
-                required
-                minLength={6}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••••••"
-                className="bg-void border border-hairline rounded px-3 py-2 text-xs font-tabular text-bone outline-none focus:border-signal transition-colors"
-              />
-            </div>
+            {error && <p role="alert" className="text-down">{error}</p>}
 
-            {error && (
-              <div className="text-[11px] font-tabular text-ask bg-ask/10 border border-ask/20 p-2 rounded text-center">
-                {error}
-              </div>
-            )}
-
-            <button
-              type="submit"
-              disabled={isSubmitting}
-              className="w-full py-2.5 bg-signal hover:bg-signal-hover disabled:opacity-50 disabled:cursor-not-allowed text-bone text-xs font-bold tracking-wider rounded transition-colors mt-1 focus-visible:ring-1 focus-visible:ring-signal"
-            >
-              {isSubmitting ? "AUTHENTICATING..." : isSignUp ? "CREATE ACCOUNT" : "SIGN IN TO TERMINAL"}
+            <button type="submit" disabled={busy} className="btn btn-solid h-11 font-semibold">
+              {isRegister ? "Create account" : "Log in"}
             </button>
           </form>
-        </div>
+
+          <p className="mt-6 text-[15px] text-dim">
+            {isRegister ? "Already have an account?" : "New here?"}{" "}
+            <Link
+              to={isRegister ? "/login" : "/register"}
+              state={state}
+              replace
+              className="font-medium text-ink underline underline-offset-4"
+            >
+              {isRegister ? "Log in" : "Create an account"}
+            </Link>
+          </p>
+        </main>
       </div>
 
-      {/* ── Footer ── */}
-      <div className="text-center text-[11px] font-tabular text-fog/60 max-w-5xl mx-auto w-full">
-        CEX Trade · RAM-first spot exchange architecture · Sub-10ms latency
-      </div>
+      <CandleBackdrop />
+    </div>
+  );
+}
+
+const BARS = sampleBars("sol", "4h", 34);
+const HIGH = Math.max(...BARS.map((b) => b.high));
+const LOW = Math.min(...BARS.map((b) => b.low));
+const y = (price: number) => 6 + ((HIGH - price) / (HIGH - LOW)) * 88;
+
+/** Decoration only: oversized candles with no prices, so it can't be read as market data. */
+function CandleBackdrop() {
+  return (
+    <div aria-hidden="true" className="sticky top-0 h-dvh bg-base max-lg:hidden">
+      <svg viewBox={`0 0 ${BARS.length * 4} 100`} preserveAspectRatio="none" className="h-full w-full">
+        {BARS.map((b, i) => (
+          <g key={b.time} className={b.close >= b.open ? "fill-up" : "fill-down"}>
+            <rect x={i * 4 + 1.9} width={0.2} y={y(b.high)} height={y(b.low) - y(b.high)} />
+            <rect
+              x={i * 4 + 0.6}
+              width={2.8}
+              y={y(Math.max(b.open, b.close))}
+              height={Math.max(0.5, Math.abs(y(b.open) - y(b.close)))}
+            />
+          </g>
+        ))}
+      </svg>
     </div>
   );
 }

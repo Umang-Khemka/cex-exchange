@@ -29,9 +29,9 @@ async function main() {
   const user = await prisma.user.upsert({
     where:  { username: "umang" },
     update: {},
-    create: { username: "umang", password: hash },
+    create: { username: "umang", email: "umang@example.com", password: hash },
   });
-  console.log("✅ Test user seeded — username: umang | password: test123");
+  console.log("✅ Test user seeded — email: umang@example.com | password: test123");
 
   // seed starting balance for test user
   await prisma.balance.upsert({

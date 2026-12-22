@@ -1,4 +1,4 @@
-import authInstance from "./authInstance";
+import { http } from "./client";
 import type { User } from "../types";
 
 export interface LoginPayload {
@@ -6,21 +6,15 @@ export interface LoginPayload {
   password: string;
 }
 
-export interface RegisterPayload {
+export interface RegisterPayload extends LoginPayload {
   username: string;
-  email: string;
-  password: string;
 }
-
 
 export const authApi = {
   login: (payload: LoginPayload) =>
-    authInstance.post<{ user: User }>("/login", payload).then((res) => res.data.user),
-
+    http.post<{ user: User }>("/auth/login", payload).then((res) => res.data.user),
   register: (payload: RegisterPayload) =>
-    authInstance.post<{ user: User }>("/register", payload).then((res) => res.data.user),
-
-  logout: () => authInstance.post("/logout").then(() => undefined),
-
-  me: () => authInstance.get<{ user: User }>("/me").then((res) => res.data.user),
+    http.post<{ user: User }>("/auth/register", payload).then((res) => res.data.user),
+  logout: () => http.post("/auth/logout").then(() => undefined),
+  me: () => http.get<{ user: User }>("/auth/me").then((res) => res.data.user),
 };

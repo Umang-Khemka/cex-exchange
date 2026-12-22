@@ -4,6 +4,24 @@ import { Request, Response } from "express";
 import { prisma } from "../lib/db.js";
 import { store } from "../lib/store.js";
 
+const SESSION_DAYS = 7;
+
+// Signs the user in by setting the httpOnly session cookie
+const startSession = (res: Response, user: { id: number; email: string }) => {
+  const token = jwt.sign(
+    { sub: user.id, email: user.email },
+    process.env.JWT_SECRET!,
+    { expiresIn: `${SESSION_DAYS}d` }
+  );
+
+  res.cookie("jwt", token, {
+    httpOnly: true,
+    secure:   process.env.NODE_ENV === "production",
+    sameSite: "lax",
+    maxAge:   SESSION_DAYS * 24 * 60 * 60 * 1000,
+  });
+};
+
 // POST /api/auth/register
 export const register = async (req: Request, res: Response) => {
   const { username, password,email } = req.body;
@@ -45,6 +63,8 @@ export const register = async (req: Request, res: Response) => {
     });
     store.initUserBalance(user.id, "USD", 1500);
 
+    startSession(res, user);
+
     res.status(201).json({
       message: "Registered successfully",
       user: { id: user.id, username: user.username, email: user.email },
@@ -69,18 +89,7 @@ export const login = async (req: Request, res: Response) => {
       return res.status(401).json({ message: "Invalid credentials" });
     }
 
-    const token = jwt.sign(
-      { sub: user.id, email: user.email },
-      process.env.JWT_SECRET!,
-      { expiresIn: "7d" }
-    );
-
-    res.cookie("jwt", token, {
-      httpOnly: true,
-      secure:   process.env.NODE_ENV === "production",
-      sameSite: "lax",
-      maxAge:   7 * 24 * 60 * 60 * 1000, // 7 days
-    });
+    startSession(res, user);
 
     res.status(200).json({
       message: "Login successful",

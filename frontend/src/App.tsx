@@ -1,32 +1,44 @@
-import { BrowserRouter, Routes, Route, Navigate, useNavigate } from "react-router-dom";
-import { Layout }       from "./components/Layout";
-import { TradePage }    from "./pages/TradePage";
-import { MarketsPage }  from "./pages/MarketPage";
-import { WalletPage }   from "./pages/WalletPage";
-import { HistoryPage }  from "./pages/HistoryPage";
-import { AuthPage }     from "./pages/AuthPage";
+import { useEffect } from "react";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { AuthPage } from "./pages/AuthPage";
+import { Workspace } from "./pages/Workspace";
+import { useAccountStore } from "./store/accountStore";
+import { useAuthStore } from "./store/authStore";
+import { useMarketStore } from "./store/marketStore";
+import { useUiStore } from "./store/uiStore";
 
-function AppRoutes() {
-  const navigate = useNavigate();
-  return (
-    <Routes>
-      <Route path="/auth" element={<AuthPage onBack={() => navigate("/trade")} />} />
-      <Route element={<Layout />}>
-        <Route index element={<Navigate to="/trade" replace />} />
-        <Route path="/trade"   element={<TradePage />} />
-        <Route path="/markets" element={<MarketsPage />} />
-        <Route path="/wallet"  element={<WalletPage />} />
-        <Route path="/history" element={<HistoryPage />} />
-      </Route>
-      <Route path="*" element={<Navigate to="/trade" replace />} />
-    </Routes>
-  );
-}
+const REFRESH_MS = 30_000;
 
 export default function App() {
+  const userId = useAuthStore((s) => s.user?.id);
+  const lastSymbol = useUiStore((s) => s.symbol);
+
+  // Markets are public and load for everyone; the session is restored alongside.
+  useEffect(() => {
+    useAuthStore.getState().checkAuth();
+    useMarketStore.getState().loadMarkets();
+    const timer = setInterval(() => {
+      if (document.hidden) return;
+      useMarketStore.getState().loadTickers();
+      useAccountStore.getState().refresh();
+    }, REFRESH_MS);
+    return () => clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    const { refresh, clear } = useAccountStore.getState();
+    if (userId) refresh();
+    return clear;
+  }, [userId]);
+
   return (
     <BrowserRouter>
-      <AppRoutes />
+      <Routes>
+        <Route path="/trade/:symbol" element={<Workspace />} />
+        <Route path="/login" element={<AuthPage key="login" mode="login" />} />
+        <Route path="/register" element={<AuthPage key="register" mode="register" />} />
+        <Route path="*" element={<Navigate to={`/trade/${lastSymbol}`} replace />} />
+      </Routes>
     </BrowserRouter>
   );
 }

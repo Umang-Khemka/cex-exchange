@@ -1,80 +1,73 @@
 import { create } from "zustand";
-import type { LoginPayload, RegisterPayload } from "../api/auth";
-import { authApi } from "../api/auth";
+import { authApi, type LoginPayload, type RegisterPayload } from "../api/auth";
+import { errorMessage, isSignedOut } from "../api/client";
 import type { User } from "../types";
-
-type AuthStatus = "idle" | "checking" | "authenticated" | "unauthenticated";
+import { useUiStore } from "./uiStore";
 
 interface AuthState {
   user: User | null;
-  status: AuthStatus;
-  error: string | null;
-  login: (payload: LoginPayload) => Promise<boolean>;
-  register: (payload: RegisterPayload) => Promise<boolean>;
-  logout: () => Promise<void>;
+  /** "checking" until the server has confirmed whether there is a session. */
+  status: "checking" | "authenticated" | "guest";
+  /** The session ran out while the app was open. */
+  expired: boolean;
+  clearExpired: () => void;
   checkAuth: () => Promise<void>;
-  clearError: () => void;
+  /** Both resolve to an error message, or null on success. */
+  login: (payload: LoginPayload) => Promise<string | null>;
+  register: (payload: RegisterPayload) => Promise<string | null>;
+  logout: () => Promise<void>;
 }
 
-export const useAuthStore = create<AuthState>((set) => ({
-  user: null,
-  status: "idle",
-  error: null,
-
-  // Call once on app mount. Relies purely on the cookie — no token in
-  // localStorage/Zustand persistence needed, which is correct for httpOnly cookies.
-  checkAuth: async () => {
-    set({ status: "checking" });
+export const useAuthStore = create<AuthState>((set) => {
+  const signIn = async (request: Promise<User>, fallback: string) => {
     try {
-      const user = await authApi.me();
-      set({ user, status: "authenticated", error: null });
-    } catch {
-      set({ user: null, status: "unauthenticated" });
+      set({ user: await request, status: "authenticated" });
+      return null;
+    } catch (error) {
+      return errorMessage(error, fallback);
     }
-  },
+  };
 
-  login: async (payload) => {
-    set({ error: null });
-    try {
-      const user = await authApi.login(payload);
-      set({ user, status: "authenticated" });
-      return true;
-    } catch (err: any) {
-      set({
-        status: "unauthenticated",
-        error: err?.response?.data?.message ?? "Invalid username or password",
-      });
-      return false;
-    }
-  },
+  return {
+    user: null,
+    status: "checking",
+    expired: false,
+    clearExpired: () => set({ expired: false }),
 
-  register: async (payload) => {
-    set({ error: null });
-    try {
-      const user = await authApi.register(payload);
-      set({ user, status: "authenticated" });
-      return true;
-    } catch (err: any) {
-      set({
-        status: "unauthenticated",
-        error: err?.response?.data?.message ?? "Could not create account",
-      });
-      return false;
-    }
-  },
+    // The session lives in an httpOnly cookie, so the server is the only source
+    // of truth. A network or server error is retried, not treated as a logout.
+    checkAuth: async () => {
+      for (let attempt = 0; ; attempt++) {
+        try {
+          set({ user: await authApi.me(), status: "authenticated" });
+          return;
+        } catch (error) {
+          if (isSignedOut(error)) {
+            set({ user: null, status: "guest" });
+            return;
+          }
+          await new Promise((r) => setTimeout(r, Math.min(1000 * 2 ** attempt, 15_000)));
+          if (useAuthStore.getState().status !== "checking") return;
+        }
+      }
+    },
 
-  logout: async () => {
-    try {
-      await authApi.logout();
-    } finally {
-      set({ user: null, status: "unauthenticated" });
-    }
-  },
+    login: (payload) => signIn(authApi.login(payload), "Email or password is incorrect."),
+    register: (payload) => signIn(authApi.register(payload), "Could not create the account."),
 
-  clearError: () => set({ error: null }),
-}));
+    logout: async () => {
+      try {
+        await authApi.logout();
+        set({ user: null, status: "guest" });
+      } catch (error) {
+        useUiStore.getState().notify(errorMessage(error, "Could not log out."), "error");
+      }
+    },
+  };
+});
 
-// Global session-death handler — fires from the axios interceptor above.
+// Any 401 while signed in means the session ran out.
 window.addEventListener("auth:unauthorized", () => {
-  useAuthStore.setState({ user: null, status: "unauthenticated" });
+  if (useAuthStore.getState().status !== "authenticated") return;
+  useAuthStore.setState({ user: null, status: "guest", expired: true });
 });
